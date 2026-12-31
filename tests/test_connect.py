@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from algotrace.anonymize import clean, extension  # noqa: E402
 from algotrace.connect import sync  # noqa: E402
+from algotrace import hoj_client  # noqa: E402
 from algotrace.hoj_client import HojClient, HojError, parse_url  # noqa: E402
 
 CODES = {1: "// 作者 王小明\nint main() { puts(\"YES\"); }\n", 2: "int main() { return 20251234; }\n", 3: None}
@@ -27,7 +28,7 @@ class Fake(BaseHTTPRequestHandler):
     """模拟 HOJ：只认下面这些接口，其余一律报错。"""
     seen = []
     subs = [sub(1, "u1", 5, 8, 60), sub(2, "u1", 6, 0, 100), sub(3, "u2", 7, 0, 100)]
-    refresh = False
+    broken = {}             # 提交编号 -> 还要失败几次
 
     def log_message(self, *args):
         pass
@@ -79,13 +80,17 @@ class Fake(BaseHTTPRequestHandler):
         if path == "/api/get-contest-problem-details":
             return self.answer({"problem": {"title": "甲题", "description": "输出 YES", "timeLimit": 1000, "memoryLimit": 256}})
         if path == "/api/get-submission-detail":
+            if Fake.broken.get(int(q["submitId"])):
+                Fake.broken[int(q["submitId"])] -= 1
+                return self.answer(status=500, msg="服务器忙")
             return self.answer({"submission": {"code": CODES.get(int(q["submitId"]), "int main() {}\n")}})
         self.answer(status=404, msg="no such api")
 
 
 class Connect(unittest.TestCase):
     def setUp(self):
-        Fake.seen, Fake.subs = [], Fake.subs[:3]
+        Fake.seen, Fake.subs, Fake.broken = [], Fake.subs[:3], {}
+        hoj_client.RETRY = (0, 0)
         self.server = HTTPServer(("127.0.0.1", 0), Fake)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.server.server_port}"
@@ -117,6 +122,22 @@ class Connect(unittest.TestCase):
         self.assertEqual(r["new"], ["S2-A-2.cpp"])
         self.assertEqual(sum(p == "/api/get-submission-detail" for _, p in Fake.seen), 2)
         self.assertEqual({p for m, p in Fake.seen if m == "POST"}, {"/api/get-contest-rank"})
+
+    def test_failures(self):
+        client = HojClient(self.base)
+        client.login("t", "right-pass")
+        out, lines = Path(self.tmp.name), []
+        # 第 1 份失败两次后成功，第 2 份一直失败：其余照取，图照样有
+        Fake.broken = {1: 2, 2: 99}
+        r = sync(client, 7, out, lambda d: "page", say=lines.append)
+        self.assertEqual((r["new"], r["failed"]), (["S1-A-1.cpp"], ["S1-A-2.cpp"]))
+        self.assertTrue((out / "report.html").exists())
+        self.assertTrue(lines[0].startswith("成绩图已生成"))
+        Fake.broken = {}
+        r = sync(client, 7, out, lambda d: "page", say=lines.append)
+        self.assertEqual((r["new"], r["held"], r["failed"]), ([], ["S1-A-2.cpp"], []))
+        data = json.loads((out / "contest.json").read_text("utf-8"))
+        self.assertEqual([s.get("code") for s in data["submissions"]], ["code/S1-A-1.cpp", None, None])
 
     def test_login_errors(self):
         with self.assertRaises(HojError) as e:

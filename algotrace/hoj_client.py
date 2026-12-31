@@ -16,10 +16,15 @@ from urllib import error, parse, request
 
 PAGE = 100
 INTERVAL = 0.1          # 逐份读代码时的间隔，避免给站点压力
+RETRY = (2, 5, 10)      # 读取失败后，等这么多秒再试
 
 
 class HojError(Exception):
-    """消息直接给用户看，不含密码和令牌。"""
+    """消息直接给用户看，不含密码和令牌。final 表示重试也没有用。"""
+
+    def __init__(self, message, final=False):
+        super().__init__(message)
+        self.final = final
 
 
 class NoRedirect(request.HTTPRedirectHandler):
@@ -41,6 +46,17 @@ class HojClient:
         self._opener = request.build_opener(NoRedirect)
 
     def _call(self, method, path, params=None, body=None):
+        """登录只试一次，免得多次输错被锁；其余都是读取，出错后重试。"""
+        for wait in () if path == "login" else RETRY:
+            try:
+                return self._once(method, path, params, body)
+            except HojError as e:
+                if e.final:
+                    raise
+                time.sleep(wait)
+        return self._once(method, path, params, body)
+
+    def _once(self, method, path, params, body):
         url = f"{self.base}/api/{path}" + ("?" + parse.urlencode(params) if params else "")
         headers = {"User-Agent": "algotrace", "Accept": "application/json"}
         if self._token:
@@ -55,7 +71,7 @@ class HojClient:
         except error.HTTPError as e:
             text, got = e.read(), e.headers
             if 300 <= e.code < 400:
-                raise HojError(f"{path}：站点要求跳转，请填写最终的网址。") from None
+                raise HojError(f"{path}：站点要求跳转，请填写最终的网址。", final=True) from None
         except (error.URLError, HTTPException, OSError) as e:
             raise HojError(f"{path}：连不上站点（{getattr(e, 'reason', None) or type(e).__name__}）。") from None
         try:
@@ -65,7 +81,7 @@ class HojClient:
         if not isinstance(answer, dict) or "status" not in answer:
             raise HojError(f"{path}：返回的不是 HOJ 的数据，请核对网址。")
         if answer["status"] != 200:
-            raise HojError(f"{path}：{answer.get('msg') or answer['status']}")
+            raise HojError(f"{path}：{answer.get('msg') or answer['status']}", final=answer["status"] in (401, 404))
         # 登录成功，或令牌快过期时，服务端在响应头里给新令牌
         if got.get("Authorization") and (path == "login" or got.get("Refresh-Token") == "true"):
             self._token = got["Authorization"]
