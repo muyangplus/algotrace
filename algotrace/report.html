@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>比赛时段分数图</title>
+<meta name="claude:search" content="一场编程比赛里每名学生每道题的得分随时间变化图。选择学生后，每题一张阶梯图，圆点是一次提交，外圈标出计入成绩的一份，下方是提交明细表。版本与分数、得分时间线。">
+<style>
+/* 颜色取自 SyncOJ web/src/styles.css 的 --sj-* */
+:root{color-scheme:light;--bg:#f5f7fb;--card:#fff;--soft:#eff6ff;--line:#e8ebf2;--line2:#d5d9e3;--ink:#1d2433;--ink2:#5b6478;--ink3:#687087;--blue:#5aa2ff;--link:#1d6bd0;--ac:#15803d;--bad:#dc2626;--lim:#b45309;--warn:#fff5e6}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1218;--card:#171b23;--soft:#1b2a40;--line:#262c38;--line2:#333a48;--ink:#e6e9f0;--ink2:#aab1c2;--ink3:#8b93a7;--link:#7bb5ff;--ac:#34d399;--bad:#f87171;--lim:#fbbf24;--warn:#2d2718}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1218;--card:#171b23;--soft:#1b2a40;--line:#262c38;--line2:#333a48;--ink:#e6e9f0;--ink2:#aab1c2;--ink3:#8b93a7;--link:#7bb5ff;--ac:#34d399;--bad:#f87171;--lim:#fbbf24;--warn:#2d2718}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+main{max-width:1160px;margin:auto;padding:24px 16px 40px}
+h1{font-size:24px;line-height:1.25;margin:0}h2{font-size:16px;margin:0}p{margin:4px 0}
+.sub{color:var(--ink2);font-size:14px}
+.note{background:var(--warn);border-radius:8px;padding:8px 12px;margin:12px 0;font-size:14px}
+.bar{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin:18px 0 12px}
+.bar label{font-size:14px;color:var(--ink2)}
+select{font:16px inherit;font-size:16px;min-height:44px;padding:0 12px;border:1px solid var(--line2);border-radius:8px;background:var(--card);color:var(--ink);margin-left:8px}
+.total b{font-size:24px;font-variant-numeric:tabular-nums}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--ink2);margin-left:auto}
+.key span{display:inline-flex;align-items:center;gap:5px}
+.key i{width:10px;height:10px;border-radius:50%;background:var(--ink3)}
+.key .ring{background:none;border:1.5px solid var(--ink)}.key .open{background:none;border:1.5px solid var(--ink3)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px}
+section{position:relative;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px 8px}
+.head{display:flex;align-items:baseline;gap:10px}.head b{margin-left:auto;font-size:18px;font-variant-numeric:tabular-nums}
+.none{color:var(--ink3);height:210px;display:grid;place-items:center}
+svg{display:block;width:100%;height:210px;touch-action:pan-y;border-radius:8px}
+svg:focus-visible,select:focus-visible{outline:2px solid var(--link);outline-offset:1px}
+svg text{fill:var(--ink3);font-size:12px;font-variant-numeric:tabular-nums}svg .st{fill:var(--ink2);font-weight:600;paint-order:stroke;stroke:var(--card);stroke-width:4px}
+.tip{position:absolute;z-index:2;pointer-events:none;background:var(--card);border:1px solid var(--line2);border-radius:8px;box-shadow:0 6px 20px #0003;padding:8px 10px;font-size:13px;color:var(--ink2);white-space:nowrap}
+.tip strong{display:block;color:var(--ink);font-size:15px}
+.table{margin-top:12px;overflow-x:auto;padding-bottom:14px}
+table{border-collapse:collapse;width:100%;margin-top:8px;font-variant-numeric:tabular-nums;white-space:nowrap}
+th,td{text-align:left;padding:7px 12px 7px 0;border-top:1px solid var(--line);font-size:14px}th{color:var(--ink3);font-weight:500;border:0;font-size:13px}
+.n{text-align:right;padding-right:28px}
+</style></head><body><main>
+<h1 id="title"></h1><p class="sub" id="meta"></p>
+<div id="notes"></div>
+<div class="bar"><label>学生<select id="who"></select></label><span class="total">总分 <b id="total"></b></span>
+<div class="key"><span><i style="background:var(--ac)"></i>AC</span><span><i style="background:var(--bad)"></i>WA / RE</span><span><i style="background:var(--lim)"></i>TLE / MLE / OLE</span><span><i></i>CE 等</span><span><i class="ring"></i>计入成绩</span><span><i class="open"></i>未评测</span></div></div>
+<div class="grid" id="charts"></div>
+<section class="table" style="margin-top:12px"><h2>提交明细</h2><table><thead><tr><th>题目<th>提交时间<th>开赛后<th>结果<th class="n">这份得分<th class="n">此时成绩<th>语言</tr></thead><tbody id="rows"></tbody></table></section>
+</main>
+<script>{
+const D=/*DATA*/null;
+const $=i=>document.getElementById(i),NS='http://www.w3.org/2000/svg';
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+const sv=(p,tag,a,text)=>{const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);if(text!=null)e.textContent=text;p.append(e);return e};
+const two=n=>String(n).padStart(2,'0');
+const clock=(t,s)=>{const d=new Date(t*1e3);return two(d.getHours())+':'+two(d.getMinutes())+(s?':'+two(d.getSeconds()):'')};
+const since=t=>{const m=Math.floor((t-D.begin)/60);return m<0?'开赛前':Math.floor(m/60)+':'+two(m%60)};
+const color=s=>s==='AC'?'var(--ac)':['WA','RE'].includes(s)?'var(--bad)':['TLE','MLE','OLE'].includes(s)?'var(--lim)':'var(--ink3)';
+const L=36,R=14,T=26,B=46,H=210;
+function draw(box,svg,prob,rec){
+  const W=svg.clientWidth;if(!W)return;svg.replaceChildren();svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  const S=rec.submissions,t0=Math.min(D.begin,S[0].time),t1=Math.max(D.end,S.at(-1).time);
+  const X=t=>L+(t-t0)/(t1-t0)*(W-L-R),Y=v=>H-B-v/prob.full*(H-B-T);
+  for(const v of [0,prob.full/2,prob.full]){sv(svg,'line',{x1:L,x2:W-R,y1:Y(v),y2:Y(v),stroke:'var(--line)'});sv(svg,'text',{x:L-7,y:Y(v)+4,'text-anchor':'end'},v)}
+  const steps=[900,1800,3600,7200,14400,43200,86400,604800],step=steps.find(s=>(t1-t0)/s*52<W-L-R)||2592000;
+  for(let t=t0;t<=t1;t+=step)sv(svg,'text',{x:X(t),y:H-6,'text-anchor':t===t0?'start':X(t)>W-R-16?'end':'middle'},clock(t));
+  const cross=sv(svg,'line',{y1:T,y2:H-B+16,stroke:'var(--ink3)',visibility:'hidden'});
+  const P=S.map((s,i)=>({s,i,x:X(s.time),y:s.score==null?H-B+14:Y(s.score)})),ok=P.filter(p=>p.s.score!=null);
+  if(ok.length)sv(svg,'path',{fill:'none',stroke:'var(--blue)','stroke-width':2,'stroke-linejoin':'round',d:`M${ok[0].x},${ok[0].y}`+ok.slice(1).map(p=>`H${p.x}V${p.y}`).join('')+`H${W-R}`});
+  let last,lx=-99;
+  for(const p of P){
+    if(p.s.score==null){sv(svg,'circle',{cx:p.x,cy:p.y,r:4,fill:'var(--card)',stroke:'var(--ink3)','stroke-width':1.5});continue}
+    if(p.i===rec.counted)sv(svg,'circle',{cx:p.x,cy:p.y,r:9,fill:'none',stroke:'var(--ink)','stroke-width':1.5});
+    sv(svg,'circle',{cx:p.x,cy:p.y,r:5,fill:color(p.s.status),stroke:'var(--card)','stroke-width':2});
+    if(p.s.status!==last&&p.x-lx>26){sv(svg,'text',{class:'st',x:p.x,y:p.i&&p.y>P[p.i-1].y||!p.i&&P[1]&&P[1].x-p.x<26&&P[1].y<p.y?p.y+21:p.y-13,'text-anchor':'middle'},p.s.status);lx=p.x}
+    last=p.s.status}
+  let at=-1,tip=box.querySelector('.tip');
+  const show=i=>{at=i;tip?.remove();tip=null;cross.setAttribute('visibility',i<0?'hidden':'visible');if(i<0)return;
+    const p=P[i];cross.setAttribute('x1',p.x);cross.setAttribute('x2',p.x);tip=el('div',null,'tip');
+    tip.append(el('strong',p.s.score==null?p.s.status:`${p.s.score} / ${prob.full}  ${p.s.status}`),el('div',`${clock(p.s.time,1)}，开赛后 ${since(p.s.time)}`),el('div',`第 ${i+1} 次提交，此时成绩 ${p.s.total}`));
+    if(i===rec.counted)tip.append(el('div','计入成绩'));box.append(tip);
+    const sr=svg.getBoundingClientRect(),br=box.getBoundingClientRect(),o=sr.left-br.left;tip.style.left=Math.max(6,p.x>W*.55?o+p.x-14-tip.offsetWidth:o+p.x+14)+'px';tip.style.top=sr.top-br.top+T+'px'};
+  svg.onpointermove=svg.onpointerdown=e=>{const x=e.clientX-svg.getBoundingClientRect().left;let b=0;P.forEach((p,i)=>{if(Math.abs(p.x-x)<Math.abs(P[b].x-x))b=i});show(b)};
+  svg.onpointerleave=svg.onblur=()=>show(-1);
+  svg.onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(d){e.preventDefault();show(Math.max(0,Math.min(P.length-1,at+d)))}};
+}
+let redraw=[];
+const ro=new ResizeObserver(()=>redraw.forEach(f=>f()));ro.observe($('charts'));
+function pick(s){
+  $('total').textContent=s.total;$('charts').replaceChildren();$('rows').replaceChildren();redraw=[];
+  for(const p of D.problems){
+    const rec=s.problems[p.pid],box=el('section'),head=el('div',null,'head');
+    head.append(el('h2',`${p.label}  ${p.title}`),el('span',rec?rec.submissions.length+' 次提交':'','sub'),el('b',rec?`${rec.score} / ${p.full}`:`— / ${p.full}`));box.append(head);$('charts').append(box);
+    if(!rec){box.append(el('div','没有提交','none'));continue}
+    const svg=document.createElementNS(NS,'svg');svg.setAttribute('role','img');svg.setAttribute('tabindex',0);svg.setAttribute('aria-label',`${p.title}，${rec.submissions.length} 次提交，成绩 ${rec.score}`);box.append(svg);
+    redraw.push(()=>draw(box,svg,p,rec));
+    rec.submissions.forEach((x,i)=>{const tr=el('tr');tr.append(el('td',p.label),el('td',clock(x.time,1)),el('td',since(x.time)),el('td',x.status+(i===rec.counted?'，计入成绩':'')),el('td',x.score??'—','n'),el('td',x.total,'n'),el('td',x.lang));$('rows').append(tr)});
+  }
+  redraw.forEach(f=>f());
+}
+$('title').textContent=D.title;
+$('meta').textContent=`${new Date(D.begin*1e3).toLocaleDateString('zh-CN')} ${clock(D.begin)} 至 ${clock(D.end)}，${D.ruleText}`;
+for(const t of [D.note,...D.warnings,D.mismatches.length?`有 ${D.mismatches.length} 格与榜单对不上，请先核对。`:''])if(t)$('notes').append(el('p',t,'note'));
+D.students.forEach((s,i)=>{const o=el('option',`${s.name||'学生 '+s.uid}（${s.total} 分）`);o.value=i;$('who').append(o)});
+$('who').onchange=e=>pick(D.students[e.target.value]);
+
+if(D.students.length)pick(D.students[0]);
+}</script></body></html>
