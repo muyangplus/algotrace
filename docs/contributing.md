@@ -1,0 +1,43 @@
+# 参与开发
+
+本文说明怎样测试、怎样生成模拟数据，以及文档放在哪里、怎样写。
+
+## 测试
+
+```bash
+python -m unittest tests.test_algotrace tests.test_connect tests.test_review
+```
+
+`tests/golden.json` 是用 Hydro 的计分函数对 300 组随机提交算出的结果，由下面的命令生成：
+
+```bash
+node tools/golden_from_hydro.mjs <Hydro 仓库>
+```
+
+## 模拟数据
+
+没有真实比赛时，生成一场 Hydro 格式的模拟比赛，人名、代码和成绩都是虚构的：
+
+```bash
+python tools/make_mock.py <文件夹>
+```
+
+真实的学生姓名、代码和成绩，以及站点地址、密码和令牌，都不要提交到仓库。`data/` 已被 git 忽略。
+
+## 文档
+
+每项内容只在一个地方详细说明，其他地方用链接指过去。
+
+| 位置 | 内容 |
+|---|---|
+| `README.md` | 用途、快速开始、文档入口、验证情况、与另外两个项目的分工 |
+| `docs/getting-data.md` | 数据来源、权限、文件位置、身份信息 |
+| `docs/timeline.md` | 看图、核对、赛制与限制 |
+| `docs/review.md` | 备题、讲评、Claude、运行限制 |
+| `docs/glossary.md` | 名称 |
+
+- 界面、文档和命令输出使用[术语表](glossary.md)中的名称。要用新名称时，先加进术语表。
+- 只写已经能用的功能。计划写明是计划，没有实测的写明没有实测。
+- 在真实站点上验证过新的功能后，更新首页的[验证情况](../README.md#验证情况)。
+- 界面上的文字使用「」，引用原话使用“”。命令、路径和字段名使用反引号。
+- 新增文档时，在 [`docs/README.md`](README.md) 和仓库首页登记。
