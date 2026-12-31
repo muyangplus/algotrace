@@ -15,9 +15,33 @@
 python -m algotrace export.zip scoreboard.json --out trace.json --html trace.html
 ```
 
-### HOJ
+### 登录 HOJ
 
-需要一个 JSON，由比赛信息、题目、提交列表和榜单四个接口的返回拼成，格式见 `algotrace/hoj.py`。
+```bash
+python -m algotrace connect https://oj.example.com/contest/1001
+```
+
+按提示输入用户名和密码，就会取得这场比赛的成绩、题面和代码，画好图，存进 `data/`。
+比赛进行中也能用：按一次回车重新取一遍，只下载新的代码。
+
+- 读代码需要比赛创建者、超级管理员或团队管理员的账号；其他账号只能取得成绩。
+- 密码和登录令牌只留在内存里，退出就没有了，不写进文件。也可以用环境变量 `HOJ_USER`、`HOJ_PASSWORD` 或 `HOJ_TOKEN` 提供。
+- 只读取，不修改站点上的任何内容，也不影响浏览器里的登录。
+
+| 位置 | 内容 |
+|---|---|
+| `report.html` | 时段分数图 |
+| `contest.json`、`trace.json` | 成绩和提交，学生用 S1、S2 这样的编号 |
+| `problems/` | 题面 |
+| `code/` | 去掉身份信息的代码，文件名是“学生-题目-第几次提交” |
+| `private/` | 编号与姓名的对照，以及拿不准的代码。**不要发给别人或模型** |
+
+去掉身份信息的办法：清空注释，隐去题面里没出现过的字符串，把标识符里的用户名换掉，行号不变。
+写成拼音或缩写的变量名认不出来，除非它与用户名相同。
+
+### HOJ 数据文件
+
+也可以不登录，直接提供一个 JSON，由比赛信息、题目、提交列表和榜单四个接口的返回拼成，格式见 `algotrace/hoj.py`。
 只用提交列表里的得分，不需要读代码；能看到比赛提交列表的账号就可以取得。
 
 ```bash
@@ -26,7 +50,7 @@ python -m algotrace hoj.json --out trace.json --html trace.html
 
 ### 通用
 
-默认只写学生编号，加 `--names` 才写姓名。程序不联网，也不把压缩包解压到磁盘。
+默认只写学生编号，加 `--names` 才写姓名。除了 `connect`，程序都不联网，也不把压缩包解压到磁盘。
 
 没有真实数据时，用 `python tools/make_mock.py <文件夹>` 生成一场模拟比赛。
 
@@ -45,13 +69,14 @@ HOJ 部分已用一场真实的 OI 赛制比赛核对过榜单，按最高分计
 
 - ACM 赛制还不能与榜单核对。
 - 比赛创建者和管理员不在榜单上，他们的提交不画。
+- 登录取数据只用模拟站点测试过，还没有在真实站点上运行。
 
 提交只集中在比赛的一小段时间时，横轴只画有提交的那一段。
 
 ## 测试
 
 ```bash
-python -m unittest tests.test_algotrace
+python -m unittest tests.test_algotrace tests.test_connect
 ```
 
 `tests/golden.json` 是用 Hydro 的计分函数对 300 组随机提交算出的结果，
