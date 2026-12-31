@@ -77,10 +77,11 @@ def board_cells(board):
     return cells
 
 
-def build(subs, board, names=False):
+def build(subs, board, names=False, cells=None, notes=()):
     """提交 + 榜单 JSON（GET /contest/<id>/scoreboard，Accept: application/json）-> 图表用的数据。
 
     默认只写学生编号；names=True 才写入姓名。
+    cells 是已经整理好的榜单（其他 OJ 用），提交编号可以是 None，此时只核对得分。
     """
     tdoc = board.get("tdoc") or {}
     rule = tdoc.get("rule")
@@ -89,7 +90,7 @@ def build(subs, board, names=False):
     pids = [int(p) for p in tdoc["pids"]]
     pdict, udict, weights = board.get("pdict") or {}, board.get("udict") or {}, tdoc.get("score") or {}
     begin, end = timestamp(tdoc["beginAt"]), timestamp(tdoc["endAt"])
-    warnings = []
+    warnings = list(notes)
     if tdoc.get("duration"):
         warnings.append("这场是弹性时间比赛，每人开始时间不同；导出里没有个人开始时间，横轴用的是实际时刻。")
     if tdoc.get("lockAt") and not tdoc.get("unlocked"):
@@ -98,7 +99,7 @@ def build(subs, board, names=False):
         warnings.append("严格 IOI 比赛导出的是到那次提交为止的累计得分，不是那一份代码自己的得分。")
 
     problems = [{
-        "pid": pid, "label": chr(65 + i) if i < 26 else str(i + 1),
+        "pid": pid, "label": (pdict.get(str(pid)) or {}).get("label") or (chr(65 + i) if i < 26 else str(i + 1)),
         "title": (pdict.get(str(pid)) or {}).get("title") or str(pid),
         "full": weights.get(str(pid)) or 100,
     } for i, pid in enumerate(pids)]
@@ -116,7 +117,8 @@ def build(subs, board, names=False):
     if unjudged:
         warnings.append(f"{unjudged} 份提交没有评测结果，图上单独标出，不当作 0 分。")
 
-    cells = board_cells(board)
+    if cells is None:
+        cells = board_cells(board)
     mismatches, students = [], defaultdict(dict)
     for (uid, pid), group in groups.items():
         trace = counted(rule, group)
@@ -131,11 +133,11 @@ def build(subs, board, names=False):
             } for s, t in zip(group, trace)],
         }
         cell = cells.get((uid, pid))
-        if cells and (cell is None or cell[0] != group[trace[-1][0]].rid):
+        if cells and (cell is None or cell[0] not in (None, group[trace[-1][0]].rid)):
             mismatches.append({"uid": uid, "pid": pid, "why": "计入成绩的提交与榜单不同"})
-        elif cell and rule != "acm" and cell[1] != group[trace[-1][0]].score:
+        elif cell and rule != "acm" and (cell[1] or 0) != (group[trace[-1][0]].score or 0):
             mismatches.append({"uid": uid, "pid": pid, "why": "得分与榜单不同"})
-    mismatches += [{"uid": u, "pid": p, "why": "榜单有成绩，导出包里没有提交"}
+    mismatches += [{"uid": u, "pid": p, "why": "榜单有成绩，提交里没有"}
                    for u, p in cells if (u, p) not in groups]
     return {
         "title": tdoc.get("title") or "", "rule": rule, "ruleText": RULES[rule],

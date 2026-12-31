@@ -18,6 +18,7 @@ from dataclasses import dataclass
 STATUS = {
     1: "AC", 2: "WA", 3: "TLE", 4: "MLE", 5: "OLE", 6: "RE", 7: "CE", 8: "SE",
     9: "IGN", 10: "ETC", 11: "HK", 30: "IGN", 31: "FE", 32: "HS", 33: "HU",
+    101: "PA", 102: "PE",       # Hydro 没有，HOJ 用
 }
 #: 等待、评测中、编译中、已取走：此时文件名里的 0 分不是真正的得分
 UNJUDGED = {0: "等待评测", 20: "评测中", 21: "编译中", 22: "已取走"}
