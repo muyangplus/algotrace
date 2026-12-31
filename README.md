@@ -1,6 +1,7 @@
 # 算迹 AlgoTrace
 
-还原 Hydro 和 HOJ 比赛里每名学生每道题的得分随时间的变化。Python 3.9 以上，没有第三方依赖。
+还原 Hydro 和 HOJ 比赛里每名学生每道题的得分随时间的变化，并用 Claude 当堂点评学生代码。
+Python 3.9 以上，没有必须安装的第三方依赖。
 
 ## 用法
 
@@ -36,10 +37,43 @@ python -m algotrace connect https://oj.example.com/contest/1001
 | `problems/` | 题面 |
 | `code/` | 去掉身份信息的代码，文件名是“学生-题目-第几次提交” |
 | `connect.log` | 运行记录和错误原因，不含密码 |
+| `review/`、`prep/` | 点评结果，备题用的程序 |
 | `private/` | 编号与姓名的对照，以及拿不准的代码。**不要发给别人或模型** |
 
 去掉身份信息的办法：清空注释，隐去题面里没出现过的字符串，把标识符里的用户名换掉，行号不变。
 写成拼音或缩写的变量名认不出来，除非它与用户名相同。
+
+### 点评代码
+
+先用 `connect` 取得比赛，再运行：
+
+```bash
+python -m algotrace review data/oj.example.com-1001
+```
+
+浏览器会打开点评页面。选好题目、学生和提交，按“开始点评”，内容会边生成边显示：
+思路和主要错误先出来，然后是反例、改法和验证结果。结果存进 `review/`，下次打开直接显示。
+
+需要 `g++`，还需要下面两种方式之一来调用 Claude，可以在页面的“设置”里切换：
+
+- **本机已登录的 [Claude Code](https://code.claude.com/docs)（默认）**：用你自己的套餐额度。
+- **Claude API 密钥**：加 `--engine api`，按用量计费，要先 `pip install anthropic`。
+  密钥在页面里填写，只留在内存里；也可以用环境变量 `ANTHROPIC_API_KEY` 提供。
+
+发给 Claude 的只有题面、`code/` 里去掉身份信息的代码、本机运行结果，以及你提供的标答。
+
+**课前备题**：每道题第一次点评时，要先写对照用的暴力程序和随机数据，会多等一会儿。
+课前运行 `python -m algotrace review <文件夹> --prepare`，上课就不用等。
+
+**标答和原始数据**（可选）：放进比赛文件夹的 `given/<题号>/`，标答是 `.cpp`，数据是成对的 `.in` 和 `.out`（或 `.ans`）。
+
+反例来自真实运行：把学生代码和暴力程序在小数据上逐组对照，取最小的一组。
+改好的代码也会重新测一遍，没有全部通过时页面会提醒。都不会提交到 OJ。
+有多种正确输出的题目不能自动对照，页面会说明。现在只支持 C 和 C++。
+
+**在本机运行代码的限制**：限制时间、内存和输出大小，不给它环境变量里的密钥；在 Windows 上还不允许它再启动别的程序。
+代码里有启动程序、联网、读写文件或内嵌汇编的用法时，不运行，只讲解。
+这**不是**完整的隔离：联网和读写文件只靠检查代码来挡，挡不住存心绕过的写法。不要用它运行来历不明的代码。
 
 ### HOJ 数据文件
 
@@ -52,7 +86,7 @@ python -m algotrace hoj.json --out trace.json --html trace.html
 
 ### 通用
 
-默认只写学生编号，加 `--names` 才写姓名。除了 `connect`，程序都不联网，也不把压缩包解压到磁盘。
+默认只写学生编号，加 `--names` 才写姓名。除了 `connect` 和 `review`，程序都不联网，也不把压缩包解压到磁盘。
 
 没有真实数据时，用 `python tools/make_mock.py <文件夹>` 生成一场模拟比赛。
 
@@ -78,7 +112,7 @@ HOJ 部分已用一场真实的 OI 赛制比赛核对过榜单，按最高分计
 ## 测试
 
 ```bash
-python -m unittest tests.test_algotrace tests.test_connect
+python -m unittest tests.test_algotrace tests.test_connect tests.test_review
 ```
 
 `tests/golden.json` 是用 Hydro 的计分函数对 300 组随机提交算出的结果，
@@ -90,7 +124,7 @@ python -m unittest tests.test_algotrace tests.test_connect
 
 - [算砚 AlgoHone](https://github.com/muyangplus/algohone) 管题目：出题、验题、组卷和发布。
 - [SyncOJ](https://github.com/muyangplus/syncoj) 管考场：收代码、评测、汇总成绩。
-- 算迹 AlgoTrace 管学生：赛后还原得分变化，以后用来点评代码。
+- 算迹 AlgoTrace 管学生：还原得分变化，点评代码。
 
 目前算迹只读取 Hydro 和 HOJ 的数据，和另外两个项目还没有打通。以下是计划，都还没有开始做：
 
