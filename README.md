@@ -65,7 +65,7 @@ python -m unittest tests.test_algotrace
 - [SyncOJ](https://github.com/muyangplus/syncoj) 管考场：收代码、评测、汇总成绩。
 - 算迹 AlgoTrace 管学生：赛后还原得分变化，以后用来点评代码。
 
-目前算迹只读取 Hydro 的数据，和另外两个项目还没有打通。以下是计划，都还没有开始做：
+目前算迹只读取 Hydro 和 HOJ 的数据，和另外两个项目还没有打通。以下是计划，都还没有开始做：
 
 - 从算砚读取题目的标程、错解和知识点，作为点评代码的依据。
 - 从 SyncOJ 只读获取考场的成绩和各版本代码，画同样的时段分数图。
