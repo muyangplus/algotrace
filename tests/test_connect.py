@@ -156,8 +156,20 @@ class Connect(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("0 格不一致", r.stdout)
         kept = "".join(f.read_text("utf-8") for f in Path(self.tmp.name).rglob("*") if f.is_file())
+        self.assertIn("已登录", (next(Path(self.tmp.name).iterdir()) / "connect.log").read_text("utf-8"))
         self.assertNotIn("right-pass", r.stdout + r.stderr + kept)
         self.assertNotIn("tok1", r.stdout + r.stderr + kept)
+
+
+    def test_wrong_password_is_logged(self):
+        env = {**os.environ, "HOJ_USER": "someone", "HOJ_PASSWORD": "secret-wrong", "PYTHONIOENCODING": "utf-8"}
+        r = subprocess.run([sys.executable, "-m", "algotrace", "connect", self.base + "/contest/7", "--once",
+                            "--out", self.tmp.name], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
+        log = (next(Path(self.tmp.name).iterdir()) / "connect.log").read_text("utf-8")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("用户名或密码错误", log)
+        self.assertNotIn("secret-wrong", log + r.stdout + r.stderr)
+        self.assertNotIn("someone", log)
 
 
 class Url(unittest.TestCase):
