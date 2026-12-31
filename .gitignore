@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+
+# 学生数据不进仓库
+*.zip
+scoreboard*.json
+trace*.json
+trace*.html
+/data/
+/mock/
