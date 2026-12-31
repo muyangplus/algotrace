@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from algotrace import hoj  # noqa: E402
 from algotrace.hydro_export import ExportError, parse_name, read_code, read_export  # noqa: E402
 from algotrace.timeline import build, counted  # noqa: E402
 
@@ -90,6 +91,38 @@ class Mock(unittest.TestCase):
 
     def test_code(self):
         self.assertIn("模拟代码", read_code(self.zip, self.subs[0]))
+
+
+class Hoj(unittest.TestCase):
+    def data(self, kind="Recent"):
+        def sub(i, uid, minute, status, score):
+            return {"uid": uid, "submitId": i, "displayId": "A", "status": status, "score": score,
+                    "submitTime": f"2026-01-01T00:{minute:02}:00.000+0000", "language": "C++"}
+        last = {"Recent": 0, "Highest": 60}[kind]
+        return {
+            "contest": {"title": "模拟", "type": 1, "oiRankScoreType": kind,
+                        "startTime": "2026-01-01T00:00:00.000+0000", "endTime": "2026-01-01T04:00:00.000+0000"},
+            "problems": [{"displayId": "A", "displayTitle": "甲题"}],
+            "submissions": [sub(3, "u1", 9, -2, None), sub(1, "u1", 5, 8, 60), sub(2, "root", 6, 0, 100),
+                            sub(4, "u2", 7, 0, 100), sub(5, "u2", 8, 8, 40)],
+            "rank": [{"uid": "u1", "username": "x", "submissionInfo": {"A": last}},
+                     {"uid": "u2", "username": "y", "submissionInfo": {"A": 40 if kind == "Recent" else 100}}],
+        }
+
+    def test_both_score_types(self):
+        for kind, want in (("Recent", [0, 40]), ("Highest", [60, 100])):
+            subs, board, cells, notes = hoj.read(self.data(kind))
+            d = build(subs, board, False, cells, notes)
+            self.assertEqual([s["total"] for s in d["students"]], want)
+            self.assertEqual((d["checked"], d["mismatches"], len(d["warnings"])), (2, [], 1))
+            self.assertEqual(d["students"][0]["problems"]["1"]["submissions"][1]["status"], "CE")
+
+    def test_running_and_mismatch(self):
+        data = self.data()
+        data["rank"][1]["submissionInfo"]["A"] = 99
+        subs, board, cells, notes = hoj.read(data, now=0)
+        self.assertEqual(len(notes), 2)
+        self.assertEqual(len(build(subs, board, False, cells)["mismatches"]), 1)
 
 
 if __name__ == "__main__":
