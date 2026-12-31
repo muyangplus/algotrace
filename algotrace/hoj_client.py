@@ -67,9 +67,9 @@ class HojClient:
             headers["Content-Type"] = "application/json; charset=utf-8"
         try:
             with self._opener.open(request.Request(url, data, headers, method=method), timeout=self.timeout) as r:
-                text, got = r.read(), r.headers
+                text, got, code = r.read(), r.headers, r.status
         except error.HTTPError as e:
-            text, got = e.read(), e.headers
+            text, got, code = e.read(), e.headers, e.code
             if 300 <= e.code < 400:
                 raise HojError(f"{path}：站点要求跳转，请填写最终的网址。", final=True) from None
         except (error.URLError, HTTPException, OSError) as e:
@@ -79,7 +79,7 @@ class HojClient:
         except ValueError:
             answer = None
         if not isinstance(answer, dict) or "status" not in answer:
-            raise HojError(f"{path}：返回的不是 HOJ 的数据，请核对网址。")
+            raise HojError(f"{path}：返回的不是 HOJ 的数据（HTTP {code}），可能是访问太频繁被拦下，或网址不对。")
         if answer["status"] != 200:
             raise HojError(f"{path}：{answer.get('msg') or answer['status']}", final=answer["status"] in (401, 404))
         # 登录成功，或令牌快过期时，服务端在响应头里给新令牌

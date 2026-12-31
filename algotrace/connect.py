@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -131,6 +132,16 @@ def sync(client, cid, folder, page, say=print):
     return {"new": new, "held": held, "denied": denied, "failed": failed, "trace": trace}
 
 
+def logger(path):
+    """返回一个 print：同时记到日志文件，出问题时好查。消息里没有密码、令牌和姓名。"""
+    def say(text):
+        print(text, flush=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
+    return say
+
+
 def sign_in(client):
     token = os.environ.get("HOJ_TOKEN")
     if token:
@@ -153,16 +164,25 @@ def main(argv, page):
             if input("仍然继续请输入 y：").strip().lower() != "y":
                 return
         client = HojClient(base)
-        sign_in(client)
         folder = Path(args.out) / f"{re.sub(r'[^A-Za-z0-9.-]', '_', site.netloc)}-{cid}"
-        print(f"已登录。数据存放在 {folder.resolve()}")
+        say = logger(folder / "connect.log")
+        for left in (2, 1, 0):
+            try:
+                sign_in(client)
+                break
+            except HojError as e:
+                say(f"[错误] 登录：{e}")
+                if args.once or not left or os.environ.get("HOJ_TOKEN") or os.environ.get("HOJ_PASSWORD"):
+                    sys.exit(1)
+                print("请再输入一次。")
+        say(f"已登录。数据存放在 {folder.resolve()}")
         while True:
             try:
-                sync(client, cid, folder, page)
+                sync(client, cid, folder, page, say)
             except HojError as e:
+                say(f"[错误] {e}")
                 if args.once:
-                    raise
-                print(f"[错误] {e}")
+                    sys.exit(1)
             if args.once or input("按回车再取一次，输入 q 退出：").strip().lower() == "q":
                 return
     except (HojError, ExportError) as e:

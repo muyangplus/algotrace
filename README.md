@@ -35,6 +35,7 @@ python -m algotrace connect https://oj.example.com/contest/1001
 | `contest.json`、`trace.json` | 成绩和提交，学生用 S1、S2 这样的编号 |
 | `problems/` | 题面 |
 | `code/` | 去掉身份信息的代码，文件名是“学生-题目-第几次提交” |
+| `connect.log` | 运行记录和错误原因，不含密码 |
 | `private/` | 编号与姓名的对照，以及拿不准的代码。**不要发给别人或模型** |
 
 去掉身份信息的办法：清空注释，隐去题面里没出现过的字符串，把标识符里的用户名换掉，行号不变。
