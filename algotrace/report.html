@@ -38,7 +38,7 @@ th,td{text-align:left;padding:7px 12px 7px 0;border-top:1px solid var(--line);fo
 <h1 id="title"></h1><p class="sub" id="meta"></p>
 <div id="notes"></div>
 <div class="bar"><label>学生<select id="who"></select></label><span class="total">总分 <b id="total"></b></span>
-<div class="key"><span><i style="background:var(--ac)"></i>AC</span><span><i style="background:var(--bad)"></i>WA / RE</span><span><i style="background:var(--lim)"></i>TLE / MLE / OLE</span><span><i></i>CE 等</span><span><i class="ring"></i>计入成绩</span><span><i class="open"></i>未评测</span></div></div>
+<div class="key"><span><i style="background:var(--ac)"></i>AC</span><span><i style="background:var(--bad)"></i>WA / RE</span><span><i style="background:var(--lim)"></i>TLE / MLE / PA 等</span><span><i></i>CE / SE</span><span><i class="ring"></i>计入成绩</span><span><i class="open"></i>未评测</span></div></div>
 <div class="grid" id="charts"></div>
 <section class="table" style="margin-top:12px"><h2>提交明细</h2><table><thead><tr><th>题目<th>提交时间<th>开赛后<th>结果<th class="n">这份得分<th class="n">此时成绩<th>语言</tr></thead><tbody id="rows"></tbody></table></section>
 </main>
@@ -50,25 +50,33 @@ const sv=(p,tag,a,text)=>{const e=document.createElementNS(NS,tag);for(const k i
 const two=n=>String(n).padStart(2,'0');
 const clock=(t,s)=>{const d=new Date(t*1e3);return two(d.getHours())+':'+two(d.getMinutes())+(s?':'+two(d.getSeconds()):'')};
 const since=t=>{const m=Math.floor((t-D.begin)/60);return m<0?'开赛前':Math.floor(m/60)+':'+two(m%60)};
-const color=s=>s==='AC'?'var(--ac)':['WA','RE'].includes(s)?'var(--bad)':['TLE','MLE','OLE'].includes(s)?'var(--lim)':'var(--ink3)';
+const color=s=>s==='AC'?'var(--ac)':['WA','RE'].includes(s)?'var(--bad)':['TLE','MLE','OLE','PA','PE'].includes(s)?'var(--lim)':'var(--ink3)';
+const day=t=>{const d=new Date(t*1e3);return d.getMonth()+1+'/'+d.getDate()};
+// 横轴：平时用整场比赛；提交只占比赛的一小段时（开放很久的练习），只画有提交的那一段
+const RANGE=(()=>{const T=D.students.flatMap(s=>Object.values(s.problems).flatMap(p=>p.submissions.map(x=>x.time)));
+  let a=Math.min(...T),b=Math.max(...T);const pad=Math.max(60,(b-a)*.04);
+  if(!T.length||b-a>(D.end-D.begin)/2)return[Math.min(D.begin,a),Math.max(D.end,b)];
+  const r=[a-pad,b+pad];r.fit=true;return r})();
 const L=36,R=14,T=26,B=46,H=210;
 function draw(box,svg,prob,rec){
   const W=svg.clientWidth;if(!W)return;svg.replaceChildren();svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
-  const S=rec.submissions,t0=Math.min(D.begin,S[0].time),t1=Math.max(D.end,S.at(-1).time);
+  const S=rec.submissions,[t0,t1]=RANGE;
   const X=t=>L+(t-t0)/(t1-t0)*(W-L-R),Y=v=>H-B-v/prob.full*(H-B-T);
   for(const v of [0,prob.full/2,prob.full]){sv(svg,'line',{x1:L,x2:W-R,y1:Y(v),y2:Y(v),stroke:'var(--line)'});sv(svg,'text',{x:L-7,y:Y(v)+4,'text-anchor':'end'},v)}
-  const steps=[900,1800,3600,7200,14400,43200,86400,604800],step=steps.find(s=>(t1-t0)/s*52<W-L-R)||2592000;
-  for(let t=t0;t<=t1;t+=step)sv(svg,'text',{x:X(t),y:H-6,'text-anchor':t===t0?'start':X(t)>W-R-16?'end':'middle'},clock(t));
+  const steps=[60,300,600,900,1800,3600,7200,14400,43200,86400,604800],step=steps.find(s=>(t1-t0)/s*52<W-L-R)||2592000;
+  const first=RANGE.fit?Math.ceil(t0/step)*step:t0;
+  for(let t=first;t<=t1;t+=step)sv(svg,'text',{x:X(t),y:H-6,'text-anchor':X(t)<L+16?'start':X(t)>W-R-16?'end':'middle'},t1-t0>86400?day(t):clock(t));
   const cross=sv(svg,'line',{y1:T,y2:H-B+16,stroke:'var(--ink3)',visibility:'hidden'});
   const P=S.map((s,i)=>({s,i,x:X(s.time),y:s.score==null?H-B+14:Y(s.score)})),ok=P.filter(p=>p.s.score!=null);
   if(ok.length)sv(svg,'path',{fill:'none',stroke:'var(--blue)','stroke-width':2,'stroke-linejoin':'round',d:`M${ok[0].x},${ok[0].y}`+ok.slice(1).map(p=>`H${p.x}V${p.y}`).join('')+`H${W-R}`});
-  let last,lx=-99;
+  let last,lx=-99;const names=[];
   for(const p of P){
     if(p.s.score==null){sv(svg,'circle',{cx:p.x,cy:p.y,r:4,fill:'var(--card)',stroke:'var(--ink3)','stroke-width':1.5});continue}
     if(p.i===rec.counted)sv(svg,'circle',{cx:p.x,cy:p.y,r:9,fill:'none',stroke:'var(--ink)','stroke-width':1.5});
     sv(svg,'circle',{cx:p.x,cy:p.y,r:5,fill:color(p.s.status),stroke:'var(--card)','stroke-width':2});
-    if(p.s.status!==last&&p.x-lx>26){sv(svg,'text',{class:'st',x:p.x,y:p.i&&p.y>P[p.i-1].y||!p.i&&P[1]&&P[1].x-p.x<26&&P[1].y<p.y?p.y+21:p.y-13,'text-anchor':'middle'},p.s.status);lx=p.x}
+    if(p.s.status!==last&&p.x-lx>26){names.push({class:'st',x:p.x,y:p.i&&p.y>P[p.i-1].y||!p.i&&P[1]&&P[1].x-p.x<26&&P[1].y<p.y?p.y+21:p.y-13,'text-anchor':'middle',s:p.s.status});lx=p.x}
     last=p.s.status}
+  for(const {s,...a} of names)sv(svg,'text',a,s);
   let at=-1,tip=box.querySelector('.tip');
   const show=i=>{at=i;tip?.remove();tip=null;cross.setAttribute('visibility',i<0?'hidden':'visible');if(i<0)return;
     const p=P[i];cross.setAttribute('x1',p.x);cross.setAttribute('x2',p.x);tip=el('div',null,'tip');
@@ -94,7 +102,7 @@ function pick(s){
   redraw.forEach(f=>f());
 }
 $('title').textContent=D.title;
-$('meta').textContent=`${new Date(D.begin*1e3).toLocaleDateString('zh-CN')} ${clock(D.begin)} 至 ${clock(D.end)}，${D.ruleText}`;
+$('meta').textContent=`${new Date(D.begin*1e3).toLocaleDateString('zh-CN')} ${clock(D.begin)} 至 ${D.end-D.begin>86400?new Date(D.end*1e3).toLocaleDateString('zh-CN')+' ':''}${clock(D.end)}，${D.ruleText}`;
 for(const t of [D.note,...D.warnings,D.mismatches.length?`有 ${D.mismatches.length} 格与榜单对不上，请先核对。`:''])if(t)$('notes').append(el('p',t,'note'));
 D.students.forEach((s,i)=>{const o=el('option',`${s.name||'学生 '+s.uid}（${s.total} 分）`);o.value=i;$('who').append(o)});
 $('who').onchange=e=>pick(D.students[e.target.value]);

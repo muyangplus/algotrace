@@ -1,9 +1,12 @@
-"""python -m algotrace <导出包.zip> <榜单.json> --out trace.json [--html trace.html] [--names]"""
+"""python -m algotrace <导出包.zip> <榜单.json> --out trace.json [--html trace.html] [--names]
+   python -m algotrace <HOJ 数据.json> --out trace.json ...
+"""
 import argparse
 import json
 import sys
 from pathlib import Path
 
+from . import hoj
 from .hydro_export import ExportError, read_export
 from .timeline import build
 
@@ -15,17 +18,24 @@ def html(data, note=""):
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="algotrace", description="还原 Hydro 比赛每题得分随时间的变化")
-    ap.add_argument("export", help="contest/<id>/code?all=true 下载的 zip")
-    ap.add_argument("board", help="contest/<id>/scoreboard 的 JSON")
+    ap = argparse.ArgumentParser(prog="algotrace", description="还原 Hydro 或 HOJ 比赛每题得分随时间的变化")
+    ap.add_argument("export", help="contest/<id>/code?all=true 下载的 zip；或 HOJ 的 JSON，格式见 hoj.py")
+    ap.add_argument("board", nargs="?", help="Hydro 必填："
+                    "contest/<id>/scoreboard 的 JSON")
     ap.add_argument("--out", required=True)
     ap.add_argument("--html", help="同时写出图表网页")
     ap.add_argument("--names", action="store_true", help="写入学生姓名（默认只写编号）")
     ap.add_argument("--note", default="", help="显示在图表顶部的说明")
     args = ap.parse_args()
     try:
-        subs, unknown = read_export(args.export)
-        data = build(subs, json.loads(Path(args.board).read_text("utf-8")), args.names)
+        if args.board:
+            subs, unknown = read_export(args.export)
+            data = build(subs, json.loads(Path(args.board).read_text("utf-8")), args.names)
+        elif args.export.endswith(".json"):
+            subs, board, cells, notes = hoj.read(json.loads(Path(args.export).read_text("utf-8")))
+            data, unknown = build(subs, board, args.names, cells, notes), []
+        else:
+            sys.exit("[错误] Hydro 还需要榜单 JSON。")
     except ExportError as e:
         sys.exit(f"[错误] {e}")
     if unknown:
