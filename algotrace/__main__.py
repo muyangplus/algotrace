@@ -1,12 +1,13 @@
 """python -m algotrace <导出包.zip> <榜单.json> --out trace.json [--html trace.html] [--names]
    python -m algotrace <HOJ 数据.json> --out trace.json ...
+   python -m algotrace connect <HOJ 比赛网址>
 """
 import argparse
 import json
 import sys
 from pathlib import Path
 
-from . import hoj
+from . import connect, hoj
 from .hydro_export import ExportError, read_export
 from .timeline import build
 
@@ -18,6 +19,8 @@ def html(data, note=""):
 
 
 def main():
+    if sys.argv[1:2] == ["connect"]:
+        return connect.main(sys.argv[2:], html)
     ap = argparse.ArgumentParser(prog="algotrace", description="还原 Hydro 或 HOJ 比赛每题得分随时间的变化")
     ap.add_argument("export", help="contest/<id>/code?all=true 下载的 zip；或 HOJ 的 JSON，格式见 hoj.py")
     ap.add_argument("board", nargs="?", help="Hydro 必填："
