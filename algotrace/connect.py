@@ -68,48 +68,67 @@ def sync(client, cid, folder, page, say=print):
 
     ranked = {r["uid"] for r in raw["rank"]}
     state = load(private / "state.json")
-    count, new, held, denied, subs = {}, [], [], 0, []
+    count, wanted, subs = {}, [], []
     for s in raw["submissions"]:
         who = people[s["uid"]]["id"]
         key = who, s["displayId"]
         count[key] = count.get(key, 0) + 1
         sub = {"uid": who, **{k: s.get(k) for k in SUBMISSION}}
         subs.append(sub)
-        if s["uid"] not in ranked:
-            continue
-        ext = extension(s.get("language"))
-        file = f"{who}-{re.sub(chr(92) + 'W', '_', s['displayId'])}-{count[key]}.{ext or 'txt'}"
-        old = state.get(str(s["submitId"]))
-        if old is None:
-            code = client.code(s["submitId"])
-            if code is None:
-                denied += 1
-                continue
-            text, reasons = clean(code, ext, names, texts.get(s["displayId"], ""))
-            old = {"file": file, "reasons": reasons}
-            dump((private / "check" if reasons else folder / "code") / file, text)
-            state[str(s["submitId"])] = old
-            dump(private / "state.json", state)
-            (held if reasons else new).append(file)
-        sub["code"] = None if old["reasons"] else "code/" + old["file"]
+        if s["uid"] in ranked:
+            label = re.sub(r"\W", "_", s["displayId"])
+            wanted.append((sub, f"{who}-{label}-{count[key]}.{extension(s.get('language')) or 'txt'}"))
+
+    def save():
+        for sub, _ in wanted:
+            old = state.get(str(sub["submitId"]))
+            if old:
+                sub["code"] = None if old["reasons"] else "code/" + old["file"]
+        dump(folder / "contest.json", data)
+
     data = {
         "contest": {k: raw["contest"].get(k) for k in CONTEST},
         "problems": [{k: p.get(k) for k in ("displayId", "displayTitle")} for p in raw["problems"]],
         "submissions": subs,
         "rank": [{"uid": people[r["uid"]]["id"], "submissionInfo": r.get("submissionInfo")} for r in raw["rank"]],
     }
-    dump(folder / "contest.json", data)
+    # 成绩和图先写出来，代码慢慢取
     s, board, cells, notes = hoj.read(data)
     trace = build(s, board, False, cells, notes)
     dump(folder / "trace.json", trace)
     dump(folder / "report.html", page(trace))
-    say(f"{len(trace['students'])} 人，{len(s)} 份提交，新取得 {len(new)} 份代码；"
+    save()
+    say(f"成绩图已生成：{len(trace['students'])} 人，{len(s)} 份提交；"
         f"与榜单核对 {trace['checked']} 格，{len(trace['mismatches'])} 格不一致")
+
+    new, held, denied, failed = [], [], 0, []
+    todo = [w for w in reversed(wanted) if str(w[0]["submitId"]) not in state]      # 新的先取
+    for i, (sub, file) in enumerate(todo, 1):
+        say(f"取代码 {i}/{len(todo)}：{file}")
+        try:
+            code = client.code(sub["submitId"])
+        except HojError as e:
+            failed.append(file)
+            say(f"[错误] {file}：{e}")
+            if e.final or len(failed) >= 3:
+                say("代码先取到这里，按回车会接着取。")
+                break
+            continue
+        if code is None:
+            denied += 1
+            continue
+        text, reasons = clean(code, extension(sub["language"]), names, texts.get(sub["displayId"], ""))
+        dump((private / "check" if reasons else folder / "code") / file, text)
+        state[str(sub["submitId"])] = {"file": file, "reasons": reasons}
+        dump(private / "state.json", state)
+        (held if reasons else new).append(file)
+    save()
+    say(f"新取得 {len(new)} 份代码" + (f"，{len(failed)} 份没有取到" if failed else ""))
     if denied:
         say(f"注意：{denied} 份代码没有权限读取。HOJ 只让比赛创建者、超级管理员和团队管理员看比赛代码。")
     if held:
         say(f"注意：{len(held)} 份代码拿不准有没有身份信息，放在 private/check 里，请你看过再决定：{'、'.join(held)}")
-    return {"new": new, "held": held, "denied": denied, "trace": trace}
+    return {"new": new, "held": held, "denied": denied, "failed": failed, "trace": trace}
 
 
 def sign_in(client):
