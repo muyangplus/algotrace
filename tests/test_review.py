@@ -133,6 +133,10 @@ class Pieces(unittest.TestCase):
                     "#include <winsock2.h>", "asm(\"nop\");", "sys\\\ntem(\"x\")"):
             self.assertTrue(risky(bad), bad)
 
+    def test_smallest_case_is_easy_by_hand(self):
+        cases = ["2 2 1000000000000000\n1 1\n1 2 3\n1 2 1", "2 3 5\n1 1\n1 2 3\n1 2 1\n2", "3 3 3\n1 1 1\n" + "1 2 3\n" * 3]
+        self.assertEqual(min(cases, key=R.hand_size), cases[1])
+
     def test_samples_and_limits(self):
         self.assertEqual(R.samples(STATEMENT), [("3 100\n1 2 3\n", "6")])
         self.assertEqual(R.samples("## 样例\n<input>1 &lt; 2</input><output>a</output>\n## 说明\n<input>x</input><output>y</output>"), [("1 < 2\n", "a")])

@@ -162,6 +162,12 @@ def check_prepared(brute, gen, std, statement, bin_):
     return ""
 
 
+def hand_size(text):
+    """手算有多麻烦：数越少越好，四位以上的大数一个顶四个。"""
+    words = text.split()
+    return len(words) + 3 * sum(len(w.lstrip("-")) > 3 for w in words), len(text)
+
+
 def fuzz(exe, prep, bin_, seconds, mb, budget=6.0, each=240):
     """和暴力程序对照。-> {"tests", "bad", "case": 最小反例或 None}"""
     b, g = compile_cpp(prep["brute"], bin_)[0], compile_cpp(prep["gen"], bin_)[0]
@@ -189,7 +195,7 @@ def fuzz(exe, prep, bin_, seconds, mb, budget=6.0, each=240):
                 break
     case = None
     if found:
-        i, mine, right = min(found, key=lambda x: (len(x[0].split()), len(x[0])))
+        i, mine, right = min(found, key=lambda x: hand_size(x[0]))
         case = {"input": i, "status": mine.status, "yours": mine.out[:2000], "right": right[:2000]}
     return {"tests": tests, "bad": len(found), "case": case}
 
