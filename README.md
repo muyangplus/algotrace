@@ -57,7 +57,19 @@ python -m unittest tests.test_algotrace
 `tests/golden.json` 是用 Hydro 的计分函数对 300 组随机提交算出的结果，
 由 `node tools/golden_from_hydro.mjs <Hydro 仓库>` 生成。
 
-## 来源
+## 与算砚、SyncOJ 的配合
 
-- 图的画法和颜色参照 SyncOJ 的 `ScoreTimelineChart.vue` 与 `styles.css`（Apache-2.0）。
-- 榜单的读法参照 AlgoHone `skills/algohone/hydro-bridge/fetch_results.py`（提交 b0d3bb7，Apache-2.0）。
+三个项目各管一段，都可以单独使用：
+
+- [算砚 AlgoHone](https://github.com/muyangplus/algohone) 管题目：出题、验题、组卷和发布。
+- [SyncOJ](https://github.com/muyangplus/syncoj) 管考场：收代码、评测、汇总成绩。
+- 算迹 AlgoTrace 管学生：赛后还原得分变化，以后用来点评代码。
+
+目前算迹只读取 Hydro 的数据，和另外两个项目还没有打通。以下是计划，都还没有开始做：
+
+- 从算砚读取题目的标程、错解和知识点，作为点评代码的依据。
+- 从 SyncOJ 只读获取考场的成绩和各版本代码，画同样的时段分数图。
+
+## 许可证
+
+[Apache License 2.0](LICENSE)
