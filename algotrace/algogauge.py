@@ -132,7 +132,7 @@ class Client:
             return self._json("/api/v1/admin/access-tokens/self")
         except ClassroomError as e:
             if getattr(e, "status", None) in (403, 404, 405):
-                raise ClassroomError("这台算衡的版本太旧，还不能用令牌新建场次。请先更新算衡。") from None
+                raise ClassroomError("这个版本的算衡还不能用令牌新建场次，要 0.15.0 之后的版本。") from None
             raise
 
     def contests(self):

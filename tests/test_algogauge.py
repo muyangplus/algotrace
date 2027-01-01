@@ -224,7 +224,7 @@ class AlgoGaugeTest(unittest.TestCase):
         for more, why in (({"start": "2020-01-01T08:00"}, "已经过了"), ({"start": "明天"}, "写成"), ({"name": " "}, "名称")):
             with self.assertRaisesRegex(SystemExit, why):
                 self.new(**more)
-        for Fake.permissions, why in ((["read_results"], "没有新建场次的权限"), (None, "版本太旧")):
+        for Fake.permissions, why in ((["read_results"], "没有新建场次的权限"), (None, "还不能用令牌新建场次")):
             with self.assertRaisesRegex(SystemExit, why):
                 self.new("y", name="另一场")
         self.assertEqual(len(Fake.made), 1)

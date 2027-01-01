@@ -55,14 +55,14 @@ python -m algotrace connect https://oj.example.com/contest/1001
 
 ## 算衡
 
-在算衡里签发一枚访问令牌，选“只读成绩和代码”权限（`read_results`），再运行：
+要算衡 0.15.0 或更高版本。在它的“评测”→“题目”→“访问令牌”里点“签发”，权限只勾“读成绩和代码”（`read_results`），再运行：
 
 ```bash
 python -m algotrace algogauge list http://10.0.0.5:8000       # 列出令牌可以使用的场次
 python -m algotrace algogauge fetch http://10.0.0.5:8000 3    # 取得场次 3
 ```
 
-网址填管理端的，不是考试机打开的那个。需要能签发这种令牌的算衡版本，版本太旧时会提示更新。
+网址填管理端的，不是考试机打开的那个。版本太旧时会提示更新。
 
 | 选项 | 作用 |
 |---|---|
@@ -81,7 +81,7 @@ python -m algotrace algogauge fetch http://10.0.0.5:8000 3    # 取得场次 3
 
 ### 新建场次
 
-令牌带有 `manage_contests` 权限时，可以在算迹里新建场次：
+令牌带有 `manage_contests` 权限时，可以在算迹里新建场次。算衡 0.15.0 还不能签发这种令牌，要更高的版本：
 
 ```bash
 python -m algotrace algogauge new http://10.0.0.5:8000 "周测 3" --start 2027-03-01T08:30 --hours 3
