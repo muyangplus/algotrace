@@ -7,6 +7,7 @@ from pathlib import Path
 
 from algotrace import classroom, stats, track
 from algotrace.classroom import ClassroomError, People, Topics
+from algotrace.connect import dump
 
 
 def contest(root, name, begin, rows, people=None, tags=None, pids="ABC"):
@@ -66,6 +67,28 @@ class Classroom(Base):
         d = classroom.load(self.root)
         self.assertEqual(d["people"], ["S1", "S2"])
         self.assertFalse(d["contests"][0]["matched"])
+
+    def test_changed_files_are_read_again(self):
+        f = contest(self.root, "oj-1", 1, {"S1": [100, 0, 0]}, {"S1": ("a", "ua", "甲")})
+        self.assertEqual(classroom.load(self.root)["contests"][0]["scores"]["S1"]["A"], 1)
+        text = (f / "trace.json").read_text("utf-8")
+        dump(f / "trace.json", text.replace('"score": 100', '"score": 500'))      # 长度相同，也要认出来
+        self.assertEqual(classroom.load(self.root)["contests"][0]["scores"]["S1"]["A"], 5)
+        (f / "trace.json").unlink()
+        self.assertEqual(classroom.load(self.root)["contests"], [])
+
+    def test_everyone_at_once(self):
+        # 一次算好全体再看每个人，与逐个看的结果相同
+        for i in range(5):
+            contest(self.root, f"oj-{i}", i, {f"S{k + 1}": [(k * 37 + i * 20 + j * 31) % 101 for j in range(3)] for k in range(6)},
+                    {f"S{k + 1}": (k, f"u{k}", "") for k in range(6)}, {x: [t] for x, t in zip("ABC", ("贪心", "最短路", "贪心"))})
+        found = classroom.load(self.root)["contests"]
+        for c in found[:3]:
+            c["members"] = {"S1", "S2", "S3"}
+        known, everybody = stats.boards(found), stats.whole(found)
+        for who in ("S1", "S5"):
+            self.assertEqual(stats.track(found, who), stats.track(found, who, known))
+            self.assertEqual(stats.weak(found, who), stats.weak(found, who, everybody))
 
     def test_topics(self):
         f = contest(self.root, "oj-1", 1, {"S1": [1, 1, 1]}, tags={"A": ["dijkstra", "没听过", "最短路"], "B": ["没听过"]})

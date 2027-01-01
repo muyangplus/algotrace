@@ -36,14 +36,15 @@ class LocalHandler(BaseHTTPRequestHandler):
         if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
             self.send("不允许", "text/plain", 403)
             return False
-        if not page and not secrets.compare_digest(self.headers.get("X-Token") or "", self.token):
+        if not page and not secrets.compare_digest((self.headers.get("X-Token") or "").encode(), self.token.encode()):
             self.send("页面已经过期，请刷新", "text/plain", 403)
             return False
         return True
 
     def body(self):
         """读 JSON 对象；不对就直接回复，返回 None。"""
-        size = int(self.headers.get("Content-Length") or 0)
+        size = self.headers.get("Content-Length") or "0"
+        size = int(size) if size.isascii() and size.isdigit() else self.limit + 1
         if size > self.limit:
             return self.send("内容太长", "text/plain", 413)
         try:

@@ -213,6 +213,12 @@ class Clean(unittest.TestCase):
         self.assertTrue(clean("x", None)[1])
         self.assertEqual(clean("const int M = 1000000007, P = 998244353, I = 0x3f3f3f3f; int d[100010];", "cpp")[1], [])
 
+    def test_names_keep_code_working(self):
+        # 考号和数组大小相同、用户名是关键字时，代码仍要能编译
+        code = "int a[1005], s1005;\nint main(){long long n=100100;}\n"
+        self.assertEqual(clean(code, "cpp", ["1005", "1001", "main", "long"])[0], code.replace("s1005", "sNAME"))
+        self.assertEqual(clean("int mainZhang, x_zhang;", "cpp", ["zhang"])[0], "int mainNAME, x_NAME;")
+
     def test_python(self):
         text, reasons = clean('"""李四\n"""\nprint("NO")  # 李四\ns = \'li si\'\n', "py", (), "输出 NO")
         self.assertEqual((reasons, text.count("\n")), ([], 4))

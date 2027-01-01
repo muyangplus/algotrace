@@ -5,14 +5,22 @@
 ## 测试
 
 ```bash
-python -m unittest tests.test_algotrace tests.test_connect tests.test_review tests.test_track tests.test_roster tests.test_events tests.test_plans tests.test_lessons tests.test_problems tests.test_publish tests.test_works_page tests.test_algohone tests.test_algohone_service tests.test_algohone_install tests.test_algogauge tests.test_api
+python -m unittest discover -s tests
 ```
+
+大约要一分钟，多数时间用在运行讲评的代码上。只跑一个文件用 `python -m unittest tests.test_track`。
 
 `tests/golden.json` 是用 Hydro 的计分函数对 300 组随机提交算出的结果，由下面的命令生成：
 
 ```bash
 node tools/golden_from_hydro.mjs <Hydro 仓库>
 ```
+
+## 网页的接口
+
+- 接口默认一个一个地运行，读文件、改、写回不会互相覆盖。要等别的程序的接口，登记时写 `lock=False`，免得其他页面跟着等；它读写数据文件时自己加锁。
+- 一次请求要看很多名学生时，先用 `stats.boards` 和 `stats.whole` 算好全体的数字，再逐个看学生。
+- `classroom.traces` 的结果保存在内存里共用，不能修改，文件改动后会自动重新读。里面没有每次提交，要用时读 `trace.json`。
 
 ## 模拟数据
 

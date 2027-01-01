@@ -36,7 +36,28 @@ def topic(name):
 
 
 def read(path, default):
-    return json.loads(path.read_text("utf-8")) if path.exists() else default
+    if not path.exists():
+        return default
+    try:
+        return json.loads(path.read_text("utf-8"))
+    except ValueError:
+        raise ClassroomError(f"{path} 的内容坏了，读不出来。请从备份恢复，或者改好它") from None
+
+
+CACHE = {}      # 路径 -> (改动时间、大小和文件编号, 读出的结果)
+
+
+def cached(path, make):
+    """文件没有改动过就用上次 make(内容) 的结果，几场比赛不用每次都重新读。结果大家共用，不能修改。没有文件时是 None。"""
+    try:
+        now = path.stat()
+    except FileNotFoundError:
+        return None
+    mark, key = (now.st_mtime_ns, now.st_size, now.st_ino), str(path)
+    old = CACHE.get(key)
+    if not old or old[0] != mark:
+        old = CACHE[key] = mark, make(read(path, None))
+    return old[1]
 
 
 class People:
@@ -103,16 +124,26 @@ def site(folder):
     return folder.name.rsplit("-", 1)[0]
 
 
+def slim(trace):
+    """跨比赛只用得到每题的成绩，不留每次提交，省内存。"""
+    return {**trace, "students": [{"uid": s["uid"], "problems": {k: {"score": v["score"]} for k, v in s["problems"].items()}}
+                                  for s in trace["students"]]}
+
+
 def traces(root):
-    """有成绩的比赛文件夹，按开始时间排列。"""
-    found = [(json.loads(p.read_text("utf-8")), p.parent) for p in root.glob("*/trace.json")]
+    """有成绩的比赛文件夹，按开始时间排列。里面没有每次提交，要用时读 trace.json。"""
+    found = [(t, p.parent) for p in root.glob("*/trace.json") if (t := cached(p, slim))]
     return sorted(found, key=lambda x: (x[0]["begin"], x[1].name))
 
 
 def accounts(folder):
     """场内编号 -> 账号。没有账号对照的比赛不能和别的比赛对应，把文件夹名当作站点。"""
-    names = read(folder / "private" / "names.json", {})
-    return {p["id"]: (site(folder), str(uid)) for uid, p in names.items()}
+    return {p["id"]: (site(folder), str(uid)) for uid, p in people_of(folder).items()}
+
+
+def people_of(folder):
+    """站点内的用户编号 -> 场内编号、用户名和姓名"""
+    return cached(folder / "private" / "names.json", dict) or {}
 
 
 def register(root):
@@ -132,7 +163,7 @@ def same_person(root, people):
     """不同站点上用户名或姓名相同的学生，由教师确认是不是同一个人。-> [(编号, 编号, 理由)]"""
     seen, found = {}, {}
     for _, folder in traces(root):
-        for uid, p in read(folder / "private" / "names.json", {}).items():
+        for uid, p in people_of(folder).items():
             who = people.owner.get((site(folder), str(uid)))
             for key, why in (("username", "用户名相同"), ("realname", "姓名相同")):
                 value = (p.get(key) or "").strip().lower()
@@ -149,7 +180,7 @@ def names(root, people):
     """编号 -> 姓名，只用来在本机显示，不能发给模型。"""
     out = {}
     for _, folder in traces(root):
-        for uid, p in read(folder / "private" / "names.json", {}).items():
+        for uid, p in people_of(folder).items():
             who = people.owner.get((site(folder), str(uid)))
             if who and (p.get("realname") or p.get("username")):
                 out[who] = p.get("realname") or p["username"]
@@ -171,7 +202,7 @@ class Topics:
         key = f"{folder.name}/{safe(label)}"
         if key in self.data:
             return self.data[key]
-        tags = (read(folder / "problems" / "tags.json", {}).get(safe(label)) or {}).get("tags") or []
+        tags = ((cached(folder / "problems" / "tags.json", dict) or {}).get(safe(label)) or {}).get("tags") or []
         known = list(dict.fromkeys(t for t in map(topic, tags) if t))
         return {"topics": known, "difficulty": None, "source": OJ if known else "", "ok": bool(known)}
 
@@ -217,14 +248,18 @@ def cause(text):
     return next((c for c in CAUSES if m and c in m[1]), "")
 
 
+def gist(review):
+    text = review.get("text", "")
+    return {"cause": cause(text), "summary": section(text, "一句话")}
+
+
 def reviews(folder):
     """(场内编号, 题号) -> 最后讲评的那一份。"""
     out = {}
     for path in (folder / "review").glob("*.json"):
         m = re.fullmatch(r"(S\d+)-(\w+)-(\d+)", path.stem)
         if m and int(m[3]) > out.get((m[1], m[2]), {"no": 0})["no"]:
-            text = json.loads(path.read_text("utf-8")).get("text", "")
-            out[m[1], m[2]] = {"no": int(m[3]), "name": path.stem, "cause": cause(text), "summary": section(text, "一句话")}
+            out[m[1], m[2]] = {"no": int(m[3]), "name": path.stem, **(cached(path, gist) or {"cause": "", "summary": ""})}
     return out
 
 
@@ -240,17 +275,18 @@ def load(root, only=None):
         if only and folder.name not in only:
             continue
         known, notes, scores, done = accounts(folder), reviews(folder), {}, {}
+        labels = [(str(p["pid"]), p["label"], safe(p["label"]), p["full"]) for p in trace["problems"]]
         for s in trace["students"]:
             local = str(s["uid"])
             who = people.owner[known.get(local, (folder.name, local))]
             row = scores[who] = {}
-            for p in trace["problems"]:
-                got = s["problems"].get(str(p["pid"]))
+            for pid, label, file, full in labels:
+                got = s["problems"].get(pid)
                 if got is not None and got["score"] is None:
                     continue
-                row[p["label"]] = None if got is None else got["score"] / p["full"]
-                if (local, safe(p["label"])) in notes:
-                    done[who, p["label"]] = notes[local, safe(p["label"])]
+                row[label] = None if got is None else got["score"] / full
+                if (local, file) in notes:
+                    done[who, label] = notes[local, file]
             if not row:
                 del scores[who]
         if not scores:      # 整场都还没有评测

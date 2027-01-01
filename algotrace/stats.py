@@ -18,7 +18,8 @@ EPS = 1e-9
 
 def everyone(contest):
     """算全体的数字时计入的学生。"""
-    return [x for x in contest["scores"] if x in contest.get("members", contest["scores"])]
+    members = contest.get("members")
+    return list(contest["scores"]) if members is None else [x for x in contest["scores"] if x in members]
 
 
 def rates(contest, problems=None, who=None):
@@ -54,41 +55,66 @@ def peers(contest):
 
 
 def rank(contest, who):
-    mine = rate(contest, who)
-    return 1 + sum(rate(contest, x) > mine + EPS for x in everyone(contest))
+    return place(table(contest), rate(contest, who))
 
 
-def track(contests, who):
-    """一名学生在每场比赛里的情况，以及变化。没参加的比赛不列出。"""
-    rows = [{"id": c["id"], "title": c["title"], "begin": c["begin"], "rate": rate(c, who), "average": rate(c),
-             "gap": rate(c, who) - rate(c), "rank": rank(c, who), "count": len({who, *everyone(c)})}
-            for c in map(peers, contests) if who in c["scores"]]
+def table(contest):
+    """每名学生的得分率，用来排名次。"""
+    return {x: rate(contest, x) for x in everyone(contest)}
+
+
+def place(rates, mine):
+    return 1 + sum(r > mine + EPS for r in rates.values())
+
+
+def boards(contests):
+    """每场比赛：(比赛, 全体平均, 每人得分率)。看很多名学生时先算一次，交给 track。"""
+    return [(c, rate(c), table(c)) for c in map(peers, contests)]
+
+
+def track(contests, who, known=None):
+    """一名学生在每场比赛里的情况，以及变化。没参加的比赛不列出。known 是 boards 的结果。"""
+    rows = []
+    for c, average, rates in boards(c for c in contests if who in c["scores"]) if known is None else known:
+        if who in c["scores"]:
+            mine = rate(c, who)
+            rows.append({"id": c["id"], "title": c["title"], "begin": c["begin"], "rate": mine, "average": average,
+                         "gap": mine - average, "rank": place(rates, mine), "count": len({who, *rates})})
     change, trend = None, 0
     if len(rows) >= ENDS * 2:
         first, last = rows[:ENDS], rows[-ENDS:]
         change = fmean(r["gap"] for r in last) - fmean(r["gap"] for r in first)
         # 常常满分的学生，题变难时与平均的差会自己变大，所以还要看名次。人数会变，用名次占比
-        place = fmean(r["rank"] / r["count"] for r in first) - fmean(r["rank"] / r["count"] for r in last)
-        if change >= CHANGE - EPS and place > EPS:
+        up = fmean(r["rank"] / r["count"] for r in first) - fmean(r["rank"] / r["count"] for r in last)
+        if change >= CHANGE - EPS and up > EPS:
             trend = 1
-        elif change <= -CHANGE + EPS and place < -EPS:
+        elif change <= -CHANGE + EPS and up < -EPS:
             trend = -1
     return {"contests": rows, "change": change, "trend": trend}
 
 
 def by_topic(contests, who=None):
     """每个知识点的得分率，低的在前。一道题有几个知识点，就各算一次；没确认的题不计入。"""
-    names = dict.fromkeys(t for c in contests for p in c["problems"] if p["ok"] for t in p["topics"])
+    table = {}      # 知识点 -> (每场的得分率, 题目, 全部得分率)
+    for i, c in enumerate(contests):
+        here = {}
+        for p in c["problems"]:
+            got = rates(c, [p], who) if p["ok"] else []
+            for t in dict.fromkeys(p["topics"]) if p["ok"] else ():
+                table.setdefault(t, ([None] * len(contests), [], []))
+            if not got:
+                continue
+            mine = fmean(got)
+            shown = {"contest": c["id"], "label": p["label"], "title": p["title"], "difficulty": p["difficulty"], "rate": mine,
+                     "average": mine if who is None else fmean(rates(peers(c), [p]) or rates(unlimited(c), [p]))}
+            for t in dict.fromkeys(p["topics"]):
+                table[t][1].append(dict(shown))
+                here.setdefault(t, []).extend(got)
+        for t, got in here.items():
+            table[t][0][i] = fmean(got)
+            table[t][2].extend(got)
     out = []
-    for name in names:
-        cells, problems, got = [], [], []
-        for c in contests:
-            found = [p for p in c["problems"] if p["ok"] and name in p["topics"] and rates(c, [p], who)]
-            here = rates(c, found, who)
-            cells.append(fmean(here) if here else None)
-            got += here
-            problems += [{"contest": c["id"], "label": p["label"], "title": p["title"], "difficulty": p["difficulty"],
-                          "rate": fmean(rates(c, [p], who)), "average": fmean(rates(peers(c), [p]) or rates(unlimited(c), [p]))} for p in found]
+    for name, (cells, problems, got) in table.items():
         if got:
             value = fmean(got)
             out.append({"topic": name, "rate": value, "cells": cells, "problems": problems,
@@ -96,12 +122,15 @@ def by_topic(contests, who=None):
     return sorted(out, key=lambda x: x["rate"])
 
 
-def weak(contests, who=None):
-    """弱点和依据：丢的分去了哪里、讲评得到的错误原因。who 有值时，还说明是自己弱还是全体都弱。"""
-    whole = {x["topic"]: x["rate"] for x in by_topic(contests)}
-    if who is not None:
-        # 班里没有考过这个知识点时，和所有参加的人比
-        whole = {**{x["topic"]: x["rate"] for x in by_topic([unlimited(c) for c in contests])}, **whole}
+def whole(contests):
+    """全体在每个知识点上的得分率。班里没有考过的，按所有参加的人算。看很多名学生时先算一次，交给 weak。"""
+    groups = [contests] if all("members" not in c for c in contests) else [[unlimited(c) for c in contests], contests]
+    return {x["topic"]: x["rate"] for group in groups for x in by_topic(group)}
+
+
+def weak(contests, who=None, everybody=None):
+    """弱点和依据：丢的分去了哪里、讲评得到的错误原因。who 有值时，还说明是自己弱还是全体都弱。everybody 是 whole 的结果。"""
+    everybody = everybody or whole(contests)
     index, out = {c["id"]: c for c in contests}, []
     for entry in by_topic(contests, who):
         if not entry["weak"]:
@@ -120,8 +149,8 @@ def weak(contests, who=None):
                     if note["cause"]:
                         causes[note["cause"]] = causes.get(note["cause"], 0) + 1
         total = sum(lost.values())
-        out.append({**entry, "everyone": whole[entry["topic"]],
-                    "shared": whole[entry["topic"]] < WEAK + 0.1 - EPS,
+        out.append({**entry, "everyone": everybody[entry["topic"]],
+                    "shared": everybody[entry["topic"]] < WEAK + 0.1 - EPS,
                     "lost": {k: v / total for k, v in lost.items()}, "reviewed": done,
                     "causes": dict(sorted(causes.items(), key=lambda x: -x[1]))})
     return out

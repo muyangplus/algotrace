@@ -91,16 +91,16 @@ def hard(contest, marked=()):
             for p in contest["problems"] if (a := stats.mean(stats.rates(contest, [p]))) is not None and a < HARD - stats.EPS]
 
 
-def todo(event, contests, who, limit=EACH):
+def todo(event, contests, who, limit=EACH, everybody=None):
     """一名学生先补什么：有目标赛事就按丢分多少，没有就按弱点。"""
-    return training(event, contests, who, limit) if event else weakness(contests, who, limit)
+    return training(event, contests, who, limit, everybody) if event else weakness(contests, who, limit, everybody)
 
 
 def suggest(contests, students, aim):
     """每名学生取最该补的几个知识点，同一知识点的人编成一组，人多的在前。aim(学生) 是他的目标赛事或 None。"""
-    groups = {}
+    groups, everybody = {}, stats.whole(contests)
     for who in students:
-        for x in todo(aim(who), contests, who):
+        for x in todo(aim(who), contests, who, everybody=everybody):
             g = groups.setdefault(x["topic"], {"topic": x["topic"], "from": None, "to": None, "students": []})
             g["students"].append(who)
             low = x["from"] or x["to"]

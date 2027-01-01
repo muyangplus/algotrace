@@ -11,6 +11,12 @@ C_LIKE = {"c", "cpp", "java", "cs", "go", "js"}
 LANGUAGES = [("c++", "cpp"), ("g++", "cpp"), ("java", "java"), ("python", "py"), ("pypy", "py"),
              ("c#", "cs"), ("golang", "go"), ("go", "go"), ("node", "js"), ("c", "c")]
 
+#: 用户名碰巧是这些词或它们的一部分时不替换，否则代码就不能编译了
+WORDS = set("""main int long short char bool void auto float double signed unsigned const static struct class public private return
+if else for while do switch case break continue default using namespace std include define template typename operator new delete this
+true false import from def in not and or is pass print input range string vector queue stack pair sort push size begin first second
+scanf printf getline memset iostream""".split())
+
 C_TOKEN = re.compile(r'''/\*.*?(?:\*/|\Z)|//(?:\\\n|[^\n])*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])\'''', re.S)
 PY_TOKEN = re.compile(r'''#[^\n]*|"""(?:\\.|[^\\])*?"""|\'\'\'(?:\\.|[^\\])*?\'\'\'|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*\'''', re.S)
 SAFE_STRING = re.compile(r"(?:%[-+ 0-9.*]*(?:hh|h|ll|l|L|I64)?[a-zA-Z%]|\\[ntr0\\\"']|\{\}|[^\w\\]|(?<!\d)\d{1,3}(?!\d))*", re.A)
@@ -54,8 +60,12 @@ def clean(code, ext, names=(), statement=""):
     for name in sorted({str(n).strip() for n in names if n}, key=len, reverse=True):
         if len(name) < 2:
             continue
-        if len(name) >= 4 or not name.isascii():
-            code = re.sub(re.escape(name), "NAME", code, flags=re.I)
+        if name.isdigit() and len(name) < 8:
+            # 考号常常和数组大小相同，单独的数字不动，只换标识符里的，例如 s1005
+            code = re.sub(rf"(?<=[A-Za-z_]){name}(?!\d)", "NAME", code)
+        elif len(name) >= 4 or not name.isascii():
+            find = re.compile(re.escape(name), re.I)
+            code = re.sub(rf"\w*{find.pattern}\w*", lambda m: m[0] if m[0].lower() in WORDS else find.sub("NAME", m[0]), code, flags=re.I)
         elif re.search(rf"\b{re.escape(name)}\b", code, re.I):
             reasons.append("有与短用户名相同的标识符")
     if not code.isascii():

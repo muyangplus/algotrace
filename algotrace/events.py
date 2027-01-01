@@ -334,16 +334,16 @@ def estimate(event, contests, who=None):
             "sure": "较高" if alike >= .7 and count >= 6 else "中等" if alike >= .5 else "较低"}
 
 
-def weakness(contests, who=None, limit=5):
-    """没有往届题目可比时，按弱点安排，得分率低的在前。"""
+def weakness(contests, who=None, limit=5, everybody=None):
+    """没有往届题目可比时，按弱点安排，得分率低的在前。everybody 见 stats.weak。"""
     return [{"topic": w["topic"], "from": None, "to": max((p["difficulty"] or 0 for p in w["problems"]), default=0) or None,
-             "lost": None, "rate": w["rate"]} for w in stats.weak(contests, who)][:limit]
+             "lost": None, "rate": w["rate"]} for w in stats.weak(contests, who, everybody)][:limit]
 
 
-def training(event, contests, who=None, limit=5):
+def training(event, contests, who=None, limit=5, everybody=None):
     """先补什么：按往届题估计每年丢多少分，丢得多的在前；没有往届题目时，按弱点。难度从现在稳的往上一级开始。"""
     if not event["papers"]:
-        return weakness(contests, who, limit)
+        return weakness(contests, who, limit, everybody)
     full = 1 if event["scoring"] == "solved" else event["full"] or 100
     years, lost = len({p["year"] for p in event["papers"]}), {}
     for p in event["papers"]:
