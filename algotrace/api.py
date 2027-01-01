@@ -18,9 +18,9 @@ from urllib.parse import urlsplit
 from . import algogauge, claude_api, claude_cli, classroom, connect, stats
 from .claude_cli import ClaudeError
 from .classroom import ClassroomError, Topics
-from .events import Events
 from .hoj_client import HojClient, HojError, parse_url
 from .hydro_export import ExportError
+from .plans import merge_students as merge_students_records
 from .review import ReviewError, review, verdict
 from .roster import KINDS, Roster, check_day
 from .tokens import DAYS, PERMISSIONS, WRITE_DAYS, Codes, Refused, Tokens, writes
@@ -231,18 +231,16 @@ def undo_move(root, q, page):
 
 @operation("merge-students", "manage_students", True, keep=(str, NEED), other=(str, NEED))
 def merge_students(root, q, page):
-    people, roster, events = classroom.register(root), Roster(root), Events(root)
+    people = classroom.register(root)
     people.merge(q["keep"], q["other"], classroom.load(root)["contests"])
-    moved, aims = roster.merge(q["keep"], q["other"]), events.merge(q["keep"], q["other"])
+    changed = merge_students_records(root, q["keep"], q["other"])
 
     def run():
         people.save()
-        if moved:
-            roster.save()
-        if aims:
-            events.save()
+        for x in changed:
+            x.save()
         return {}
-    return {"lines": [f"{q['other']} 的全部比赛、成员记录和目标并给 {q['keep']}，编号 {q['other']} 不再使用"]}, run
+    return {"lines": [f"{q['other']} 的全部比赛、成员记录、目标和训练记录并给 {q['keep']}，编号 {q['other']} 不再使用"]}, run
 
 
 # ── 知识点 ──

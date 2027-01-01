@@ -1,12 +1,12 @@
 """网页用的接口：把各模块的结果整理成页面要的样子。计算都在 stats、events 和 roster 里，这里不另算。"""
-from . import classroom, stats
+from . import classroom, plans, stats
 from .classroom import ClassroomError, Topics
-from .events import SCORING, TEMPLATES, Events, compare, estimate, training
+from .events import SCORING, TEMPLATES, Events, compare, estimate, examples, training
 from .roster import KINDS, Roster
 
 
 def register(web):
-    for add in (roster_routes, track_routes, event_routes):
+    for add in (roster_routes, track_routes, event_routes, round_routes):
         add(web)
 
 
@@ -154,7 +154,7 @@ def track_routes(web):
                 # 没有提交是 null，交了还没评测是 false
                 "students": sorted(({"id": x, "cells": [c["scores"][x].get(p["label"], False) for p in c["problems"]], "rate": stats.rate(c, x), "rank": stats.rank(c, x)} for x in people),
                                    key=lambda x: x["rank"]),
-                "names": list(classroom.GROUP)}
+                "names": list(classroom.GROUP), "code": plans.files(web.root, c["id"])}
 
     @web.route("POST", "/api/contest/topics")
     def topics(v):
@@ -274,4 +274,86 @@ def event_routes(web):
         else:
             events.choose(group, v.get("events"), who)
         events.save()
+        return {"ok": True}
+
+
+def round_routes(web):
+    root = web.root
+
+    def place(v):
+        """-> (班级, 比赛, 现在的学生, 每名学生的目标赛事)"""
+        group = Roster(root).group(v.get("group"))
+        contests, people = scope(web, {"group": group["id"]})
+        events = Events(root)
+
+        def aim(who):
+            chosen = events.chosen(group["id"], who) if group["kind"] == "prep" else []
+            return events.get(chosen[0]) if chosen else None
+        return group, contests, people, aim
+
+    def look(v, which):
+        group, contests, people, aim = place(v)
+        found = plans.look(root, group["id"], contests, people, aim, which)
+        if which and not found:
+            raise ClassroomError(f"「{group['name']}」没有人参加这场比赛")
+        return group, contests, found
+
+    def known(found):
+        if not found:
+            raise ClassroomError("这里还没有人参加过比赛")
+        return found["contest"]["id"]
+
+    @web.route("GET", "/api/round")
+    def show(query):
+        group, contests, found = look(query, query.get("id"))
+        if found:
+            events = Events(root)
+            for f in found["fixes"]:
+                f["examples"] = examples(events, f["topic"], f["from"], f["to"])
+        return {"round": found}
+
+    @web.route("GET", "/api/plan")
+    def plan(query):
+        """从现在到目标赛事的比赛日，还有几轮，要补哪些知识点。"""
+        events, group = Events(root), Roster(root).group(query.get("group"))
+        contests, _ = scope(web, {"group": group["id"]})
+        chosen = events.chosen(group["id"])
+        e = events.get(chosen[0]) if chosen else None
+        return {"event": e and {k: e[k] for k in ("id", "name", "date")}, "years": len({p["year"] for p in e["papers"]}) if e else 0,
+                "topics": training(e, contests, None, 99) if e else []}
+
+    @web.route("GET", "/api/today")
+    def today(query):
+        """每个班级和分组走到哪一步。"""
+        return {"rounds": {g["id"]: look({"group": g["id"]}, None)[2] for g in Roster(root).groups if g["kind"] != "teach"}}
+
+    @web.route("POST", "/api/round/reviewed")
+    def reviewed(v):
+        group, contests, found = look(v, v.get("contest"))
+        store, at = plans.Plans(root), known(found)
+        plans.label_of(next(c for c in contests if c["id"] == at), v.get("label"))
+        store.reviewed(group["id"], at, v["label"], bool(v.get("on")))
+        store.save()
+        return {"ok": True}
+
+    @web.route("POST", "/api/round/assign")
+    def assign(v):
+        group, _, found = look(v, v.get("contest"))
+        store, topic, at = plans.Plans(root), v.get("topic"), known(found)
+        if v.get("undo"):
+            store.unassign(group["id"], at, topic)
+        else:
+            chosen = [f for f in found["fixes"] if not f["assigned"] and topic in (None, f["topic"])]
+            if not chosen:
+                raise ClassroomError("没有要布置的")
+            store.assign(group["id"], at, chosen, web.today())
+        store.save()
+        return {"ok": True}
+
+    @web.route("POST", "/api/round/every")
+    def every(v):
+        group = Roster(root).group(v.get("group"))
+        store = plans.Plans(root)
+        store.set_every(group["id"], v.get("days"))
+        store.save()
         return {"ok": True}
