@@ -5,7 +5,7 @@
 ## 测试
 
 ```bash
-python -m unittest tests.test_algotrace tests.test_connect tests.test_review tests.test_track tests.test_roster tests.test_algohone tests.test_algohone_service tests.test_algohone_install tests.test_algogauge tests.test_api
+python -m unittest tests.test_algotrace tests.test_connect tests.test_review tests.test_track tests.test_roster tests.test_events tests.test_algohone tests.test_algohone_service tests.test_algohone_install tests.test_algogauge tests.test_api
 ```
 
 `tests/golden.json` 是用 Hydro 的计分函数对 300 组随机提交算出的结果，由下面的命令生成：
@@ -36,6 +36,8 @@ python tools/make_mock.py <文件夹>
 | `docs/review.md` | 备题、讲评、Claude、运行限制 |
 | `docs/tracking.md` | 成绩变化、弱点、知识点、账号对应 |
 | `docs/groups.md` | 班级、分组、成员变动 |
+| `docs/web.md` | 怎样打开网页，各个页面能做什么 |
+| `docs/events.md` | 目标赛事、往届资料、差距和奖项参考的计算 |
 | `docs/algohone.md` | 安装算砚、题目资料、组卷、发布题目、创建比赛 |
 | `docs/api.md` | 令牌、权限、给其他程序用的接口 |
 | `docs/glossary.md` | 名称 |

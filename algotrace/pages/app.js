@@ -1,0 +1,316 @@
+'use strict';
+// 页面只负责显示，数字都由接口算好。地址是 #班级编号/页面/参数，全部学生时班级编号写 all。
+const TOKEN = document.querySelector('meta[name=token]').content;
+const $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const pc = r => r == null ? '–' : Math.round(r * 100) + '%', md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+const ymd = d => `${d.slice(0, 4)}/${md(d)}`, begun = t => { const d = new Date(t * 1000); return `${d.getMonth() + 1}/${d.getDate()}` };
+const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+const WEAK = .4, KIND = { teach: '授课', prep: '备赛', day: '日常' };
+const STATE = { ok: ['达到', 'up'], gap: ['有差距', 'down'], low: ['没练到这个难度', 'w'], no: ['没练过', ''] };
+const HUE = ['程序基础', '基础算法', '排序', '搜索', '数据结构', '动态规划', '树与图', '数论', '组合数学', '概率与博弈', '线性代数', '多项式与分析', '字符串算法', '计算几何', '其他'];
+
+async function api(path, body) {
+  let r;
+  try {
+    r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'X-Token': TOKEN, ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body) });
+  } catch { throw Error('连不上算迹，请看命令行窗口是不是关掉了') }
+  const text = await r.text();
+  if (r.ok) return JSON.parse(text);
+  let message = text;
+  try { message = JSON.parse(text).error } catch { }
+  throw Error(message);
+}
+
+// ── 状态 ──
+let R, route = { group: '', page: 'home', args: [] }, showNames = false, turn = 0, notice = '';
+const off = new Set(), pick = { students: new Set(), leave: null, to: '', day: '' }, find = { text: '', category: '', archived: false };
+const G = () => R.groups.find(g => g.id === route.group), nm = id => showNames && R.names[id] || id;
+const link = (page, ...args) => '#' + [route.group || 'all', page, ...args].map(encodeURIComponent).join('/');
+const go = (page, ...args) => { const h = link(page, ...args); if (location.hash === h) draw(); else location.hash = h };
+const query = (o = {}) => '?' + new URLSearchParams(Object.entries({ group: route.group, ...o }).filter(([, v]) => v));
+// 只计入选中的比赛
+let contests = [];
+const scoped = o => query({ ...o, contests: off.size ? contests.filter(c => !off.has(c.id)).map(c => c.id).join(',') : '' });
+const since = (s, g) => R.members.find(m => m.student === s && m.group === g && (!m.to || m.to > R.today));
+
+// ── 小部件 ──
+const ICON = { home: 'M3 10.5 12 3l9 7.5M5.5 9v11h13V9M10 20v-6h4v6', cup: 'M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 4.500 3.500 5M17 6h3c0 3-1 4.500-3.500 5M12 14v4M8 20h8', up: 'M3 17l6-6 4 4 8-9M15 6h6v6', aim: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 12h.01', flag: 'M5 21V4M5 4h13l-3 4.500 3 4.500H5', people: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.200 2.600 3.500 5.500', plus: 'M12 5v14M5 12h14', ok: 'M4 12.500l5 5L20 6.500' };
+const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
+const head = (t, n, r = '') => `<div class="hd"><div><h1>${t}</h1><p>${n}</p></div>${r}</div>`;
+const row = x => `<li>${x}</li>`, kind = g => `<span class="tag ${g.kind}">${KIND[g.kind]}</span>`;
+const sg = (x, unit = '') => { if (x == null) return '<span class="hint">场次不够</span>'; const n = Math.round(x * 100); return `<span class="${n >= 10 ? 'up' : n <= -10 ? 'down' : ''}">${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}${unit}</span>` };
+const TREND = { 1: '<span class="tag up">在进步</span>', '-1': '<span class="tag down">在退步</span>', 0: '' };
+const cell = (r, o = {}) => r == null && o.text == null ? '<td>–</td>' : `<td class="h ${o.weak ? 'weak' : ''}" style="--r:${r ?? 0}"><${o.href ? `a href="${o.href}"` : 'span'}>${o.text ?? pc(r)}</${o.href ? 'a' : 'span'}></td>`;
+const SCALE = '<div class="key"><span>得分率 ' + [.1, .4, .7, 1].map(r => `<i style="background:color-mix(in srgb,var(--blue) ${5 + r * 34}%,var(--card))"></i>`).join('') + ' 低到高</span><span><i class="p"></i>低于 40%</span></div>';
+const topicTag = (t, group) => `<a class="tag" style="--c:oklch(.62 .15 ${(Math.max(0, HUE.indexOf(group)) * 67 + 200) % 360})" href="${link('weak', t)}">${esc(t)}</a>`;
+const who = s => `<a href="${link('student', s)}">${esc(nm(s))}</a>`;
+const spark = t => { const g = t.contests.map(c => c.gap), n = g.length; if (n < 2) return ''; const x = i => 4 + i * 58 / (n - 1), y = v => 13 - v * 22; return `<svg class="spark" width="66" height="26" role="img" aria-label="与全体平均的差的变化"><path d="M4 13H62" stroke="var(--line2)" stroke-dasharray="2 3"/><path d="M${g.map((v, i) => x(i) + ' ' + y(v)).join('L')}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linejoin="round"/><circle cx="${x(n - 1)}" cy="${y(g[n - 1])}" r="3" fill="var(--blue)"/></svg>` };
+const waiting = list => list.length ? `<div class="next"><div><h3>有 ${list.reduce((a, c) => a + c.count, 0)} 道题的知识点还没确认，没有计入弱点</h3><p>${list.map(c => `${esc(c.title)} ${c.count} 道`).join('，')}</p></div><a class="btn" href="${link('contest', list[0].id, 'topics')}">去确认</a></div>` : '';
+const picker = () => contests.length > 1 ? `<details class="pk"><summary class="btn">计入 ${contests.length - off.size} 场比赛</summary><div>${contests.map(c => `<label><input type="checkbox" data-count="${esc(c.id)}" ${off.has(c.id) ? '' : 'checked'}>${esc(c.title)}<span class="hint">${begun(c.begin)}</span></label>`).join('')}</div></details>` : '';
+const nothing = (t, p = '', a = '') => `<section class="card"><h3>${t}</h3>${p ? `<p class="hint">${p}</p>` : ''}${a ? `<div class="acts">${a}</div>` : ''}</section>`;
+const START = nothing('还没有比赛', '先在命令行运行 python -m algotrace connect 加上比赛网址，取得一场比赛，再刷新这一页。');
+
+// ── 今天 ──
+const PAGES = {};
+PAGES.home = async () => {
+  const [T, E] = await Promise.all([api('/api/track' + query()), api('/api/events')]), g = G();
+  const ev = Object.fromEntries(E.events.map(e => [e.id, e]));
+  const aims = x => (E.goals[x.id] || []).map(i => `${esc(ev[i].name)}${ev[i].date > R.today ? ` 还有 ${days(R.today, ev[i].date)} 天` : ''}`).join('，');
+  const fall = T.students.filter(t => t.trend < 0).sort((a, b) => a.change - b.change);
+  const care = `<section class="card"><h3>需要留意</h3><ul class="rows">${fall.map(t => row(`<b>${who(t.id)}</b>${TREND[-1]}<span class="x">${spark(t)}</span>${sg(t.change)}`)).join('') || row(T.contests.length < 4 ? '不到 4 场比赛，还看不出变化' : '没有人明显退步')}</ul></section>`;
+  if (!T.contests.length) return head(g ? esc(g.name) : '今天', '') + START;
+  if (g) {
+    const far = E.goals[g.id] && g.students.length ? await api('/api/goals' + query()) : null;
+    return head(`${esc(g.name)} ${kind(g)}`, `${g.students.length} 人${aims(g) ? '，' + aims(g) : ''}`) + waiting(T.pending) +
+      (g.students.length ? '' : `<div class="next"><div><h3>还没有学生</h3><p>从已有的学生里选，以前的成绩会一起带过来。</p></div><button class="btn go" data-do="join">加学生</button></div>`) +
+      `<div class="main2">${far ? distance(far, ev) : `<section class="card"><h3>目标赛事</h3><p class="hint">选了目标赛事，这里显示每名学生离目标多远、先练什么。</p>${goalPicker(E, [], '')}</section>`}${care}</div>` +
+      (far ? `<section class="card"><h3>这个${g.kind === 'teach' ? '班' : '组'}的目标</h3>${goalPicker(E, E.goals[g.id], '')}</section>` : '');
+  }
+  const two = R.students.filter(s => R.groups.filter(x => x.students.includes(s)).length > 1).length;
+  return head('今天', `${md(R.today)}，${R.groups.length} 个班级和分组，${R.students.length} 名学生${two ? `，其中 ${two} 人同时在两个以上` : ''}`, `<a class="btn" href="${link('class-new')}">${ic('plus')}新建班级或分组</a>`) + waiting(T.pending) +
+    `<div class="main2"><section class="card"><h3>班级和分组</h3>${R.groups.length ? `<ul class="rows">${R.groups.map(x => row(`<b style="flex:0 1 170px"><a href="#${x.id}/home">${esc(x.name)}</a></b>${kind(x)}<span>${x.students.length} 人</span><span class="hint" style="flex:1 1 160px">${aims(x)}</span>`)).join('')}</ul>` : `<p class="hint">把学生分成班级或备赛组，就能分开看成绩和目标。</p>`}</section>${care}</div>`;
+};
+const bar = (f) => { const e = f.estimate, p = v => v / e.max * 100 + '%'; return e.missing.length ? `<div class="st"><span class="hint" style="top:10px;background:var(--card);padding-right:8px">数据不够</span></div>` : `<div class="st">${Object.entries(e.bars).map(([a, v]) => `<span class="l ${a === f.want ? 'g' : ''}" style="left:${p(v)}" title="${esc(a)}线 ${Math.round(v)}"></span>`).join('')}<span class="r" style="left:${p(e.low)};width:calc(${p(e.high)} - ${p(e.low)})"></span><span class="m" style="left:${p(e.value)}" title="估计 ${Math.round(e.value)}"></span></div>` };
+// 分数线挨得近时，低的一条写在线的左边；再放不下就不写，鼠标停在线上仍能看到
+function scale(e) {
+  if (e.missing.length || !Object.keys(e.bars).length) return '';
+  let free = 101;
+  return `<div class="st">${Object.entries(e.bars).map(([a, v]) => {
+    const x = v / e.max * 100, left = x + 24 > Math.min(free, 100);
+    if ((left ? x : x + 24) > free) return '';
+    free = left ? x - 24 : x;
+    return `<span style="left:${x}%;transform:${left ? 'translateX(-100%)' : 'none'}">${esc(a)}线 ${Math.round(v)}</span>`;
+  }).join('')}</div>`;
+}
+const gapText = f => f.gap == null ? '<span class="hint">不能估计</span>' : f.gap > 0 ? `<span>差 <b>${Math.ceil(f.gap)}</b></span>` : `<span class="up">过线 ${Math.floor(-f.gap)}</span>`;
+function distance(far, ev) {
+  const groups = Map.groupBy ? Map.groupBy(far.students, s => s.event) : far.students.reduce((m, s) => m.set(s.event, [...(m.get(s.event) || []), s]), new Map());
+  const ok = far.students.filter(s => s.gap != null), hit = ok.filter(s => s.gap <= 0).length;
+  return `<section class="card"><div class="ch"><h3>${ok.length ? `${ok.length} 人有数据，${hit} 人估计能过自己的目标线` : '还不能估计奖项，先看知识点'}</h3>${ok.length ? '<div class="key"><span><i style="background:var(--blue);opacity:.35"></i>估计得分的范围</span><span><i style="width:0;height:13px;border-left:3px solid var(--text);border-radius:0"></i>自己的目标</span></div>' : ''}</div><div class="bd">${[...groups].map(([i, list]) => {
+    const axis = scale((list.find(s => s.gap != null) || list[0]).estimate);
+    return `<p class="oth"><b><a href="${link('event', i, 'compare')}">${esc(ev[i].name)}</a></b></p>${axis ? `<div class="ax"><span></span>${axis}<span>离目标</span><span>先练</span></div>` : ''}` + list.map(s => `<div><b>${who(s.id)}</b>${bar(s)}${gapText(s)}<span class="p">${s.training[0] ? esc(s.training[0].topic) : '<span class="hint">没有要补的</span>'}</span></div>`).join('')
+  }).join('')}</div><p class="hint" style="margin-top:8px">得分用往届题目估计，仅供参考。</p></section>`;
+}
+const goalPicker = (E, chosen, student) => `<div class="gl2">${chosen.map((i, n) => { const e = E.events.find(e => e.id === i); return `<span class="chip"><a href="${link('event', i, 'compare')}">${esc(e.name)}</a>${n ? `<button class="lk" data-do="goal-first" data-id="${i}" data-s="${student}">设为主要</button>` : chosen.length > 1 ? '<span class="hint">主要</span>' : ''}<button class="lk" data-do="goal-drop" data-id="${i}" data-s="${student}">去掉</button></span>` }).join('')}<select data-change="goal-add" data-s="${student}" aria-label="加一个目标"><option value="">加一个目标</option>${E.events.filter(e => !e.archived && !chosen.includes(e.id)).map(e => `<option value="${e.id}">${esc(e.name)}</option>`).join('')}</select><a href="${link('event-new')}">新建赛事</a></div>`;
+
+// ── 学生与班级 ──
+const pendingDay = m => m.from > R.today ? `${ymd(m.from)} 加入` : m.to ? `${ymd(m.to)} 离开` : '';
+PAGES.class = async () => {
+  const g = G(), list = g ? [...g.students, ...R.students.filter(s => !g.students.includes(s) && since(s, g.id))] : R.students;
+  const check = s => `<input type="checkbox" data-sel="${s}" ${pick.students.has(s) ? 'checked' : ''} aria-label="选 ${esc(nm(s))}">`;
+  const all = list.length ? `<button class="lk" data-do="all">${list.every(s => pick.students.has(s)) ? '全不选' : '全选'}</button>` : '';
+  const undo = R.undo ? `<div class="next"><div><h3>最近一次调整</h3><p>${esc(R.undo.text)}</p></div><button class="btn" data-do="undo" data-id="${R.undo.id}">撤销</button></div>` : '';
+  const form = await moveForm(list);
+  if (!g) return head('学生与班级', `${R.students.length} 名学生，${R.groups.length} 个班级和分组`, `<a class="btn go" href="${link('class-new')}">${ic('plus')}新建班级或分组</a>`) + undo +
+    (R.groups.length ? `<section class="card"><h3>班级和分组</h3><ul class="rows">${R.groups.map(x => row(`<b style="flex:1 1 170px">${esc(x.name)}</b>${kind(x)}<span>${x.students.length} 人</span><a class="btn" href="#${x.id}/class">管理学生</a>`)).join('')}</ul></section>` : '') +
+    (R.students.length ? `<section class="card"><div class="ch"><h3>调整班级</h3>${all}</div>${pick.to && !pick.students.size && R.groups.some(x => x.id === pick.to) ? `<p class="warnb">勾选要加入${esc(R.groups.find(x => x.id === pick.to).name)}的学生。</p>` : ''}<div class="scroll"><table class="list mx"><thead><tr><th class="l">学生</th>${R.groups.map(x => `<th>${esc(x.name)}</th>`).join('')}</tr></thead><tbody>${list.map(s => `<tr><th><span class="q">${check(s)}${who(s)}</span></th>${R.groups.map(x => { const m = since(s, x.id), old = !m && R.members.find(m => m.student === s && m.group === x.id); return `<td>${m ? `${ic('ok')}${pendingDay(m) ? ` <span class="hint">${pendingDay(m)}</span>` : ''}` : old ? `<span class="hint">${ymd(old.to)} 离开</span>` : ''}</td>` }).join('')}</tr>`).join('')}</tbody></table></div>${form}</section>` : START);
+  const gone = R.students.filter(s => !since(s, g.id) && R.members.some(m => m.student === s && m.group === g.id));
+  return head(`${esc(g.name)} ${kind(g)}`, `${g.students.length} 人`, `<span class="q"><button class="btn" data-do="rename">改名</button>${R.members.some(m => m.group === g.id) ? '' : '<button class="btn" data-do="remove">删除</button>'}</span>`) + undo +
+    `<section class="card"><div class="ch"><h3>学生</h3><span class="q"><button class="btn" data-do="join">加学生</button>${all}</span></div>${list.length ? `<div class="scroll"><table class="list"><thead><tr><th class="l">学生</th><th class="l">加入</th><th class="l">同时还在</th></tr></thead><tbody>${list.map(s => { const m = since(s, g.id); return `<tr><th><span class="q">${check(s)}${who(s)}</span></th><td class="l">${ymd(m.from)}${pendingDay(m) ? ` <span class="tag w">${m.to ? pendingDay(m) : '还没到日期'}</span>` : ''}</td><td class="l hint">${R.groups.filter(x => x !== g && x.students.includes(s)).map(x => esc(x.name)).join('、') || '–'}</td></tr>` }).join('')}</tbody></table></div>${form}` : '<p class="hint" style="margin-top:8px">还没有学生。点“加学生”，从已有的学生里勾选，可以一次选多人。</p>'}${gone.length ? `<p class="hint" style="margin-top:12px">离开的学生：${gone.map(who).join('、')}。在这里时的成绩仍然算进当时的班级统计。</p>` : ''}</section>`;
+};
+const moving = () => ({ students: [...pick.students], day: pick.day || R.today, leave: pick.leave ?? route.group, to: pick.to === 'out' ? '' : pick.to });
+async function moveForm(list) {
+  pick.students.forEach(s => list.includes(s) || pick.students.delete(s));
+  if (!pick.students.size) return `<p class="hint" style="margin-top:10px">${R.groups.length ? '勾选学生，可以一起加入、换到别的班级或分组，或者退出。' : '先新建一个班级或分组，再把学生放进去。'}</p>`;
+  const v = moving();
+  let plan = '';
+  if (pick.to) {
+    try {
+      const p = await api('/api/roster/plan', v), n = p.go.length + p.stay.length;
+      plan = `<div class="warnb"><b>${p.errors.length ? '还不能这样改' : '会这样改'}</b><ul>${p.lines.map(t => `<li>· ${esc(t)}</li>`).join('')}${p.errors.length || !n ? '' : '<li>· 以前的成绩、讲评和弱点都保留，以前的班级统计不变</li>'}</ul></div>` + (p.errors.length || !n ? '' : '<div class="acts"><button class="btn go" data-do="move">确认</button><button class="btn" data-do="cancel">取消</button><span class="hint">确认后还可以撤销。</span></div>');
+    } catch (e) { plan = `<div class="warnb">${esc(e.message)}</div>` }
+  }
+  return `<div class="mvb"><b>调整班级，已选 ${pick.students.size} 人：${v.students.map(s => esc(nm(s))).join('、')}</b><label>离开<select data-change="leave"><option value="">不离开，原来的都留着</option>${R.groups.map(x => `<option value="${x.id}" ${x.id === v.leave ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label><label>去哪里<select data-change="to"><option value="">请选择</option>${R.groups.filter(x => x.id !== v.leave).map(x => `<option value="${x.id}" ${x.id === pick.to ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}${v.leave ? `<option value="out" ${pick.to === 'out' ? 'selected' : ''}>不去别处，只退出</option>` : ''}</select></label><label>从哪天起<input type="date" data-change="day" value="${v.day}"></label></div>${plan}`;
+}
+PAGES['class-new'] = async () => head('新建班级或分组', '数量不限，以后可以改名') + `<section class="card"><form data-form="group"><div class="fm"><label>名称<input type="text" name="name" maxlength="30" required placeholder="例如 周六普及班"></label><label>做什么<select name="kind"><option value="teach">授课</option><option value="prep">备赛</option><option value="day">日常</option></select></label></div><div class="acts"><button class="btn go">新建，然后加学生</button></div></form></section>`;
+
+// ── 目标赛事 ──
+const COUNT = { papers: n => `往届 ${n} 道`, outline: () => '考纲', lines: () => '分数线' };
+PAGES.events = async () => {
+  const E = await api('/api/events'); PAGES.events.data = E;
+  return head('目标赛事', '数量不限，一个班级或分组、一名学生都可以选几个', `<a class="btn go" href="${link('event-new')}">${ic('plus')}新建赛事</a>`) + (E.events.length ? `<section class="card"><div class="set"><input type="text" id="find" value="${esc(find.text)}" placeholder="搜索赛事" aria-label="搜索赛事" style="margin:0;width:220px"><select data-change="category" aria-label="分类"><option value="">全部分类</option>${[...new Set(E.events.map(e => e.category).filter(Boolean))].map(c => `<option ${c === find.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><label><input type="checkbox" data-change="archived" ${find.archived ? 'checked' : ''}>看已归档的</label></div><div id="found">${eventRows(E)}</div></section>` : nothing('还没有赛事', '什么赛事都可以建，例如校赛、市赛、省选、夏令营选拔，只有名称必须填。'));
+};
+function eventRows(E) {
+  const q = find.text.trim().toLowerCase(), L = E.events.filter(e => e.archived === find.archived && (!find.category || e.category === find.category) && (e.name + e.category).toLowerCase().includes(q)).sort((a, b) => (a.date || '9').localeCompare(b.date || '9'));
+  return L.length ? `<div class="scroll"><table class="list"><thead><tr><th class="l">赛事</th><th class="l">比赛日</th><th class="l">谁在准备</th><th class="l">资料</th><th></th></tr></thead><tbody>${L.map(e => `<tr><th><a href="${link('event', e.id, e.count.papers ? 'compare' : 'info')}">${esc(e.name)}</a><small>${[e.category, e.scoring === 'points' ? '按分' : '按过题数'].filter(Boolean).map(esc).join('，')}</small></th><td class="l">${e.date ? `${ymd(e.date)}${e.date > E.today ? ` <span class="hint">还有 ${days(E.today, e.date)} 天</span>` : ''}` : '<span class="hint">没有定</span>'}</td><td class="l">${[...e.groups.map(esc), e.students ? `${e.students} 人自己选的` : ''].filter(Boolean).join('、') || '<span class="hint">–</span>'}</td><td class="l hint">${Object.keys(COUNT).filter(k => e.count[k]).map(k => COUNT[k](e.count[k])).join('、') || '还没有录入'}</td><td><a class="btn" href="${link('event-new', e.id)}">复制</a></td></tr>`).join('')}</tbody></table></div>` : '<p class="hint" style="margin-top:12px">没有符合的赛事。</p>';
+}
+const fields = (e, all) => `<div class="fm"><label>名称<input type="text" name="name" value="${esc(e.name)}" maxlength="30" required placeholder="例如 校赛、省选、夏令营选拔"></label><label>分类<input type="text" name="category" value="${esc(e.category)}" maxlength="12" list="cats" placeholder="自己起名，例如 校内"></label><label>成绩怎样算<select name="scoring"><option value="points">按分，有部分分</option><option value="solved" ${e.scoring === 'solved' ? 'selected' : ''}>按过题数，没有部分分</option></select></label><label>比赛日<input type="date" name="date" value="${e.date || ''}"></label><label>题数<input type="number" name="problems" min="1" max="50" value="${e.problems ?? ''}"></label><label>每题满分<input type="number" name="full" min="1" value="${e.full ?? ''}" placeholder="不填按 100"></label><label>时长，小时<input type="number" name="hours" min="0.5" step="0.5" value="${e.hours ?? ''}"></label></div><datalist id="cats">${[...new Set([...all.map(e => e.category), '全国', '省市', '校内', '选拔', 'XCPC'].filter(Boolean))].map(c => `<option>${esc(c)}</option>`).join('')}</datalist>`;
+PAGES['event-new'] = async from => {
+  const E = await api('/api/events'), copy = E.events.find(e => e.id === from), t = E.templates[+(from || '').slice(1)], e = copy ? { ...copy, name: copy.name + ' 副本' } : from?.[0] === 't' && t || {};
+  return head('新建赛事', copy ? `照${esc(copy.name)}复制，往届题目、考纲和分数线一起带过来` : '只有名称必须填') + `<section class="card"><label class="hint">从哪里开始<select data-change="from" style="display:block;margin-top:4px"><option value="">空白</option><optgroup label="模板，只带赛制">${E.templates.map((x, i) => `<option value="t${i}" ${from === 't' + i ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>${E.events.length ? `<optgroup label="复制">${E.events.map(x => `<option value="${x.id}" ${x.id === from ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>` : ''}</select></label><form data-form="event" data-copy="${copy ? copy.id : ''}">${fields(e, E.events)}<div class="acts"><button class="btn go">建立</button><span class="hint">往届题目、考纲和分数线建好后再录，不录也能用。</span></div></form></section>`;
+};
+const TABS = { compare: '差距', award: '奖项参考', train: '训练单', papers: '往届题目', outline: '考纲', info: '基本信息' };
+PAGES.event = async (id, tab = 'compare', student = '') => {
+  if (!TABS[tab]) tab = 'compare';
+  const [D, all] = await Promise.all([api('/api/event' + query({ id, student })), api('/api/events')]), e = D.event, name = student ? esc(nm(student)) : '全体学生';
+  const ok = D.compare.filter(x => x.past && x.state === 'ok').length, n = D.compare.filter(x => x.past).length, years = [...new Set(e.papers.map(p => p.year))], unit = e.scoring === 'points' ? '分' : '题';
+  const sub = { compare: n ? `${n} 个知识点，达到 ${ok} 个` : '还没有往届题目', award: D.estimate.missing.length ? '数据不足' : `把握${D.estimate.sure}`, train: D.training.length ? `先补 ${D.training.slice(0, 2).map(x => esc(x.topic)).join('、')}` : '没有要补的', papers: `${e.papers.length} 道`, outline: e.outline.length ? `${e.outline.length} 个知识点` : '还没有录入', info: [e.problems && `${e.problems} 题`, e.hours && `${e.hours} 小时`].filter(Boolean).join('，') || '可以不填' };
+  const choose = D.people.length ? `<select data-change="whose" data-id="${id}" data-tab="${tab}" aria-label="看谁"><option value="">全体学生</option>${D.people.map(s => `<option value="${s}" ${s === student ? 'selected' : ''}>${esc(nm(s))}</option>`).join('')}</select>` : '';
+  return head(esc(e.name) + (e.archived ? ' <span class="tag">已归档</span>' : ''), [e.category, all.scoring[e.scoring], e.date && `${ymd(e.date)} 比赛`].filter(Boolean).map(esc).join('，'), choose) +
+    `<div class="sg">${Object.entries(TABS).map(([k, t]) => `<a href="${link('event', id, k, ...(student ? [student] : []))}" ${k === tab ? 'aria-current="true"' : ''}><b>${t}</b><span>${sub[k]}</span></a>`).join('')}</div>` + EVENT[tab](e, D, { name, years, unit, all, student });
+};
+const paste = (kind, id, hint, example) => `<section class="card"><h3>录入</h3><p class="hint">${hint}</p><form data-form="paste" data-id="${id}" data-kind="${kind}"><textarea name="text" rows="4" placeholder="${example}"></textarea><div class="acts"><button class="btn go">加入</button></div></form></section>`;
+const dropBtn = (e, kind, i) => `<button class="lk" data-do="drop" data-id="${e.id}" data-kind="${kind}" data-index="${i}">删除</button>`;
+const EVENT = {
+  compare(e, D, { name, years }) {
+    if (!D.compare.length) return nothing('还不能比较', '先录入往届题目或考纲。', `<a class="btn" href="${link('event', e.id, 'papers')}">录入往届题目</a>`);
+    const st = Object.fromEntries(D.compare.map(x => [x.topic, x.state])), worst = p => ['no', 'low', 'gap', 'ok'].find(s => p.topics.some(t => st[t] === s)), rate = e.scoring === 'points' ? '得分率' : '过题率';
+    return (years.length ? `<section class="card"><div class="ch"><h3>${name}做往届题目，知识点够不够</h3><div class="key">${[['达到', '--ok'], ['有差距', '--bad'], ['没练到或没练过', '--dot']].map(([t, c]) => `<span><i style="background:var(${c})"></i>${t}</span>`).join('')}</div></div><div class="scroll"><table><tbody>${years.map(y => { const P = e.papers.filter(p => p.year === y); return `<tr><th>${esc(y)}</th>${P.map(p => `<td class="pb ${worst(p)}"><b>${esc(p.label)} ${esc(p.title)}</b><small>${p.topics.map(esc).join('、')}，难度 ${p.difficulty}${p.passed == null ? '' : `，正赛 ${p.passed}% 通过`}</small></td>`).join('')}</tr>` }).join('')}</tbody></table></div></section>` : '') +
+      `<section class="card"><h3>每个知识点</h3><div class="scroll"><table class="list"><thead><tr><th class="l">知识点</th><th>往届考过</th><th>赛事难度</th><th>现在稳的难度</th><th>${rate}</th><th class="l">差距</th></tr></thead><tbody>${D.compare.map(x => `<tr><th>${esc(x.topic)}${x.outside ? '<small>考纲外</small>' : ''}</th><td>${x.past ? x.past + ' 次' : '只在考纲里'}</td><td>${x.level}</td><td>${x.steady || '–'}</td><td>${pc(x.rate)}</td><td class="l"><span class="tag ${STATE[x.state][1]}">${STATE[x.state][0]}</span></td></tr>`).join('')}</tbody></table></div><p class="hint">${rate}只用不低于赛事难度减 1 的题算，没有填难度的题也算在内，满 60% 算“达到”。${e.scoring === 'solved' ? '满分才算过题。' : ''}</p></section>`;
+  },
+  award(e, D, { name, unit }) {
+    const A = D.estimate, bars = Object.keys(A.bars), at = (y, a) => { const v = e.lines.filter(l => l.year === y && l.award === a).map(l => l.value); return v.length ? v.reduce((x, y) => x + y) / v.length : null };
+    return (A.missing.length ? `<section class="card"><h3>数据不足，先不给参考</h3><p class="hint">还缺：</p><ul class="rows">${A.missing.map(m => row(esc(m))).join('')}</ul></section>` :
+      `<section class="card"><div class="nums"><div><b>${Math.round(A.low)}–${Math.round(A.high)}</b><span>${name}估计能得的${unit}数</span></div>${bars.map(a => `<div><b>${Math.round(A.bars[a])}</b><span>${esc(a)}线，各年平均</span></div>`).join('')}<div><b>${A.sure}</b><span>把握</span></div></div><div class="scroll"><table class="list"><thead><tr><th class="l">年份或赛站</th><th>估计</th><th>范围</th>${bars.map(a => `<th>${esc(a)}线</th>`).join('')}</tr></thead><tbody>${A.years.map(y => `<tr><th>${esc(y.year)}</th><td><b>${Math.round(y.value * 10) / 10}</b></td><td>${Math.round(y.low)}–${Math.round(y.high)}</td>${bars.map(a => `<td>${at(y.year, a) == null ? '–' : Math.round(at(y.year, a))}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="hint">每道往届题先看同知识点、难度相近的题得了几成，没有就只看难度相近的题，并把范围放宽。没有计入考场发挥和各地名额的变化，仅供参考。</p></section>`) +
+      paste('lines', e.id, `分数线，每行一条：年份或赛站、地区、奖项、${unit}数，用空格或逗号隔开，也可以从表格粘贴。`, e.scoring === 'points' ? '2025 本省 一等 分数' : '2025西安 全国 银牌 题数').replace('<h3>录入</h3>', '<h3>录入分数线</h3>') + (e.lines.length ? `<section class="card"><h3>已录入 ${e.lines.length} 条</h3><ul class="rows">${e.lines.map((l, i) => row(`<b>${esc(l.year)}</b><span>${esc(l.region)}</span><span>${esc(l.award)}</span><span>${l.value}</span><span class="x">${dropBtn(e, 'lines', i)}</span>`)).join('')}</ul></section>` : '');
+  },
+  train(e, D, { name, unit }) {
+    return `<section class="card"><div class="ch"><h3>${name}的训练单</h3></div><p class="hint">${e.papers.length ? '按往届题目估计，丢分多的先补。从现在稳的难度往上，一级一级练到赛事难度。' : '还没有往届题目，先按弱点列出。'}</p>${D.training.length ? `<ol class="rows">${D.training.map((x, i) => row(`<b>${i + 1}</b><b>${esc(x.topic)}</b><span class="hint">${x.to ? `难度 ${x.from && x.from < x.to ? x.from + '–' : ''}${x.to}` : ''}</span><span class="x hint">${x.lost == null ? `得分率 ${pc(x.rate)}` : `平均每年约丢 ${x.lost < 10 ? x.lost.toFixed(1) : Math.round(x.lost)} ${unit}`}</span>`)).join('')}</ol>` : `<p style="margin-top:8px">${e.papers.length ? '往届知识点都达到了。' : '没有明显弱点。'}</p>`}</section>`;
+  },
+  papers: e => paste('papers', e.id, '每行一道：年份或赛站、题号、题名、知识点、难度（1–10），后面可以加正赛通过率。用空格或逗号隔开，也可以从表格粘贴。一道题有几个知识点时用顿号连起来。同一年同一题号再录一次是更新。只录索引，不收题面和数据。', '2025 A 题名 模拟、字符串 3') +
+    (e.papers.length ? `<section class="card"><h3>已录入 ${e.papers.length} 道</h3><div class="scroll"><table class="list"><thead><tr><th class="l">年份或赛站</th><th class="l">题目</th><th class="l">知识点</th><th>难度</th><th>正赛通过率</th><th></th></tr></thead><tbody>${e.papers.map((p, i) => `<tr><td class="l">${esc(p.year)}</td><th>${esc(p.label)} ${esc(p.title)}</th><td class="l">${p.topics.map(esc).join('、')}</td><td>${p.difficulty}</td><td>${p.passed == null ? '–' : p.passed + '%'}</td><td>${dropBtn(e, 'papers', i)}</td></tr>`).join('')}</tbody></table></div></section>` : ''),
+  outline: e => paste('outline', e.id, '每行一个：知识点、难度（1–10）。考纲里有、往届没考过的知识点也会出现在差距里。', '队列 3') + (e.outline.length ? `<section class="card"><h3>已录入 ${e.outline.length} 个知识点</h3><ul class="olx">${e.outline.map((x, i) => `<li>${esc(x.topic)} <span class="hint">难度 ${x.difficulty}</span>${dropBtn(e, 'outline', i)}</li>`).join('')}</ul></section>` : ''),
+  info: (e, D, { all }) => `<section class="card"><form data-form="event" data-id="${e.id}">${fields(e, all.events)}<div class="acts"><button class="btn go">保存</button></div></form></section><section class="card"><div class="acts" style="margin:0"><a class="btn" href="${link('event-new', e.id)}">复制一份再改</a><button class="btn" data-do="archive" data-id="${e.id}" data-on="${e.archived ? '' : 1}">${e.archived ? '取消归档' : '归档'}</button>${all.events.find(x => x.id === e.id).groups.length || all.events.find(x => x.id === e.id).students ? '' : `<button class="btn" data-do="event-remove" data-id="${e.id}">删除</button>`}<span class="hint">归档后不再出现在选目标的地方，资料都还在。</span></div></section>`,
+};
+
+// ── 成绩跟踪 ──
+PAGES.students = async () => {
+  const D = await api('/api/track' + scoped());
+  if (!D.contests.length) return head('成绩跟踪', '') + START;
+  const L = D.students.slice().sort((a, b) => (a.change ?? 9) - (b.change ?? 9));
+  return head('成绩跟踪', '每名学生在多场比赛里的变化', picker()) + (L.length ? `<section class="card"><div class="ch"><h3>每场比赛的得分率</h3>${SCALE}</div><div class="scroll"><table><thead><tr><th class="l">学生</th>${D.contests.map(c => `<th><a href="${link('contest', c.id)}">${esc(c.title)}</a><small>${begun(c.begin)}</small></th>`).join('')}<th>合计</th><th>相对全体的变化</th><th></th></tr></thead><tbody>${L.map(t => `<tr><th>${who(t.id)}</th>${D.contests.map(c => cell(t.contests.find(x => x.id === c.id)?.rate)).join('')}${cell(t.total, { weak: t.total != null && t.total < WEAK })}<td>${sg(t.change)}</td><td class="l">${TREND[t.trend]}</td></tr>`).join('')}<tr><th>全体平均</th>${D.contests.map(c => cell(c.average)).join('')}${cell(D.average)}<td></td><td></td></tr></tbody></table></div><p class="hint">变化按“与全体平均的差”算：最近两场减去最初两场，单位是百分点，至少参加 4 场。变化达到 10，并且名次也同方向变化，才标“在进步”或“在退步”。${route.group ? '全体平均只算比赛当天的成员。' : ''}</p></section>` : nothing('还没有学生', '', '<button class="btn go" data-do="join">加学生</button>'));
+};
+PAGES.student = async id => {
+  const g = G(), [D, aim, E] = await Promise.all([api('/api/student' + scoped({ id })), g?.students.includes(id) ? api('/api/goals' + query({ student: id })) : null, g ? api('/api/events') : null]), T = D.track, now = D.members.filter(m => !m.to || m.to > R.today);
+  const two = L => L.reduce((a, c) => a + c.gap, 0) / L.length, say = x => { const n = Math.round(x * 100); return n ? `比全体平均${n > 0 ? '高' : '低'} ${Math.abs(n)} 个百分点` : '与全体平均持平' };
+  return head(`${esc(nm(id))} ${TREND[T.trend]}`, T.change == null ? '参加的比赛不到 4 场，还看不出变化' : `最初两场${say(two(T.contests.slice(0, 2)))}，最近两场${say(two(T.contests.slice(-2)))}`, picker()) +
+    `<section class="card"><div class="ch"><h3>${now.length ? `现在在 ${now.length} 个班级或分组里` : '还不在任何班级或分组里'}</h3><button class="btn" data-do="adjust" data-s="${id}">调整班级</button></div>${D.members.length ? `<ol class="tl">${D.members.slice().sort((a, b) => !!(a.to && a.to <= R.today) - !!(b.to && b.to <= R.today)).map(m => { const x = R.groups.find(x => x.id === m.group); return `<li class="${m.to && m.to <= R.today ? 'o' : ''}"><div><b>${esc(x.name)}</b> ${kind(x)} <span class="hint">${ymd(m.from)} 加入${m.to ? `，${ymd(m.to)} 离开` : ''}</span></div></li>` }).join('')}</ol>` : ''}</section>` +
+    (aim ? `<section class="card"><div class="ch"><h3>${aim.own ? '自己的目标' : '目标，跟全组一样'}</h3>${aim.own ? `<button class="lk" data-do="goal-reset" data-s="${id}">改回跟全组一样</button>` : ''}</div>${goalPicker(E, aim.chosen, id)}${aim.goals.map(f => `<div style="margin-top:16px"><div class="ch"><b>${esc(f.name)}${f.gap == null ? '' : f.gap > 0 ? `：估计 ${Math.round(f.estimate.value)}，离${esc(f.want)}线差 ${Math.ceil(f.gap)}` : `：估计 ${Math.round(f.estimate.value)}，能过${esc(f.want)}线`}</b>${Object.keys(f.estimate.bars).length ? `<label class="hint">奖项 <select data-change="award" data-s="${id}" data-id="${f.event}">${Object.keys(f.estimate.bars).map(a => `<option ${a === f.want ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></label>` : ''}</div>${f.estimate.missing.length ? `<p class="hint">还不能估计：${f.estimate.missing.map(esc).join('；')}。</p>` : `<div class="one"><div class="ax">${scale(f.estimate)}</div>${bar(f)}</div>`}${f.training.length ? `<p style="margin-top:6px">先练 ${f.training.map(x => esc(x.topic)).join('、')}　<a href="${link('event', f.event, 'train', id)}">看训练单</a></p>` : ''}</div>`).join('')}</section>` : '') +
+    (T.contests.length ? `<section class="card"><div class="ch"><h3>每场比赛的得分率</h3><div class="key"><span><i class="a"></i>${esc(nm(id))}</span><span><i class="b"></i>全体平均</span></div></div><div class="plot" id="plot"></div><div class="scroll"><table class="list"><thead><tr><th class="l">比赛</th><th>得分率</th><th>全体平均</th><th>与平均的差</th><th>名次</th></tr></thead><tbody>${D.contests.slice().reverse().map(c => { const t = T.contests.find(x => x.id === c.id); return `<tr><th><a href="${link('contest', c.id)}">${esc(c.title)}</a><small>${begun(c.begin)}${t && !D.scores[c.id].inside ? '，当时不在这里' : ''}</small></th>${t ? `<td>${pc(t.rate)}</td><td>${pc(t.average)}</td><td>${sg(t.gap)}</td><td>${t.rank} / ${t.count}</td>` : '<td colspan="4" class="hint">没有参加</td>'}</tr>` }).join('')}</tbody></table></div></section>` : nothing('选中的比赛都没有参加')) +
+    `<section class="card"><h3>弱点</h3>${D.weak.length ? D.weak.map(w => `<div style="margin-top:14px"><p>${topicTag(w.topic)} <b>${pc(w.rate)}</b> <span class="hint">全体 ${pc(w.everyone)}，考过 ${w.problems.length} 道${w.sure ? '' : '，题少，仅供参考'}</span>　<span class="tag o">${w.shared ? '全体也弱，课上讲' : '自己弱，单独补'}</span></p><div class="scroll" style="margin-top:4px"><table class="list"><tbody>${w.problems.map(p => `<tr><th><a href="${link('contest', p.contest)}">${esc(p.label)} ${esc(p.title)}</a><small>${esc(D.contests.find(c => c.id === p.contest)?.title)}</small></th><td>${pc(p.rate)}</td><td class="l wr" style="width:58%">${p.review ? `${p.review.cause ? `<span class="tag w">${esc(p.review.cause)}</span> ` : ''}${esc(p.review.summary)}` : '<span class="hint">还没有讲评</span>'}</td></tr>`).join('')}</tbody></table></div></div>`).join('') : '<p class="hint">没有得分率低于 40% 且考过 2 道以上的知识点。</p>'}</section>`;
+};
+function plot(D) {
+  const b = $('plot'); if (!b) return;
+  const l = D.contests, W = b.clientWidth, H = 230, x = i => l.length < 2 ? W / 2 : 62 + (W - 102) * i / (l.length - 1), y = r => 26 + (H - 58) * (1 - r), every = Math.ceil(l.length * 74 / W);
+  const me = l.map(c => D.track.contests.find(t => t.id === c.id)?.rate ?? null), path = a => { let o = '', on = 0; a.forEach((r, i) => { if (r == null) on = 0; else { o += (on ? 'L' : 'M') + x(i) + ' ' + y(r); on = 1 } }); return o };
+  b.innerHTML = `<svg role="img" aria-label="得分率的变化，数字见下表">${[0, .5, 1].map(r => `<path d="M46 ${y(r)}H${W - 16}" stroke="var(--line)"/><text x="38" y="${y(r) + 4}" text-anchor="end">${pc(r)}</text>`).join('')}<path id="cur" stroke="var(--t2)"/><path d="${path(D.averages)}" fill="none" stroke="var(--t2)" stroke-width="2" stroke-dasharray="5 4"/><path d="${path(me)}" fill="none" stroke="var(--blue)" stroke-width="2.5" stroke-linejoin="round"/>${me.map((r, i) => r == null ? '' : `<circle cx="${x(i)}" cy="${y(r)}" r="5" fill="var(--blue)" stroke="var(--card)" stroke-width="2"/>`).join('')}${l.map((c, i) => i % every ? '' : `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${begun(c.begin)}</text>`).join('')}</svg><div class="tip" hidden></div>`;
+  const t = b.querySelector('.tip'), near = e => { const q = e.clientX - b.getBoundingClientRect().left; return l.reduce((m, _, i) => Math.abs(x(i) - q) < Math.abs(x(m) - q) ? i : m, 0) };
+  b.onpointermove = e => { const i = near(e); $('cur').setAttribute('d', `M${x(i)} 20V${H - 30}`); t.hidden = false; t.innerHTML = `${esc(l[i].title)}<br>${me[i] == null ? '没有参加' : `${esc(nm(D.id))} ${pc(me[i])}`}<br>全体平均 ${pc(D.averages[i])}`; t.style.left = (x(i) + 14 + t.offsetWidth > W ? x(i) - 14 - t.offsetWidth : x(i) + 14) + 'px'; t.style.top = '24px' };
+  b.onpointerleave = () => { t.hidden = true; $('cur').removeAttribute('d') };
+}
+
+// ── 弱点分析 ──
+PAGES.weak = async name => {
+  if (name) return topicPage(name);
+  const D = await api('/api/weak' + scoped()), W = D.topics.filter(t => t.weak), groups = [...new Set(D.topics.map(t => t.group))];
+  if (!D.contests.length) return head('弱点分析', '') + START;
+  return head('弱点分析', W.length ? `全体最弱的是${W.slice(0, 3).map(w => esc(w.topic)).join('、')}` : '全体没有得分率低于 40% 的知识点', picker()) + waiting(D.pending) + (D.topics.length ? `<section class="card"><div class="ch"><h3>各知识点的得分率</h3>${SCALE}</div><div class="scroll"><table><thead><tr><th class="l">知识点</th>${D.contests.map(c => `<th>${esc(c.title)}<small>${begun(c.begin)}</small></th>`).join('')}<th>合计</th><th>低于 40% 的学生</th></tr></thead><tbody>${groups.map(g => `<tr><th colspan="2"><small style="margin:0">${esc(g)}</small></th></tr>` + D.topics.filter(t => t.group === g).map(t => `<tr><th><a href="${link('weak', t.topic)}">${esc(t.topic)}</a><small>${t.count} 道</small></th>${t.cells.map(r => cell(r)).join('')}${cell(t.rate, { weak: t.weak })}<td>${t.low || '–'}</td></tr>`).join('')).join('')}</tbody></table></div><p class="hint">弱点：得分率低于 40%，并且至少考过 2 道题。点知识点，看是哪些题、哪些学生丢的分。</p></section>` : nothing('还没有确认过知识点的题', '确认之后才能分析弱点。'));
+};
+async function topicPage(name) {
+  const D = await api('/api/topic' + scoped({ name })), d = D.detail;
+  return head(`${esc(name)} ${D.weak ? '<span class="tag w">弱点</span>' : ''}`, `${esc(D.group)}，考过 ${D.problems.length} 道${D.sure ? '' : '，题少，仅供参考'}`, picker()) + waiting(D.pending) +
+    `<section class="card"><div class="nums"><div><b>${pc(D.rate)}</b><span>全体得分率</span></div><div><b>${D.students.filter(s => s.rate < WEAK).length} / ${D.students.length}</b><span>名学生低于 40%</span></div>${d ? `<div><b>${d.reviewed}</b><span>份代码讲评过</span></div>` : ''}</div>${d ? `<div class="loss" role="img" aria-label="丢分去向">${Object.values(d.lost).map((v, i) => v ? `<i style="flex:${v};background:var(--l${i + 1})"></i>` : '').join('')}</div><div class="key"><span>丢的分</span>${Object.entries(d.lost).map(([k, v], i) => v ? `<span><i style="background:var(--l${i + 1})"></i>${k} ${pc(v)}</span>` : '').join('')}</div>${Object.keys(d.causes).length ? `<p style="margin-top:10px">错误原因：${Object.entries(d.causes).map(([k, n]) => `<span class="tag w">${esc(k)}</span> ${n} 份`).join('　')}</p>` : ''}` : ''}</section>
+    <section class="card"><div class="ch"><h3>谁在哪道题丢分</h3>${SCALE}</div><div class="scroll"><table><thead><tr><th class="l">学生</th>${D.problems.map(p => `<th><a href="${link('contest', p.contest)}">${esc(p.label)} ${esc(p.title)}</a><small>${esc(D.titles[p.contest])}${p.difficulty ? `，难度 ${p.difficulty}` : ''}</small></th>`).join('')}<th>合计</th></tr></thead><tbody>${D.students.map(s => `<tr><th>${who(s.id)}</th>${s.cells.map(v => v === false ? '<td>–</td>' : v === null ? '<td class="hint">没有提交</td>' : cell(v)).join('')}${cell(s.rate, { weak: s.rate < WEAK })}</tr>`).join('')}</tbody></table></div>${route.group ? '<p class="hint">全体得分率按比赛当天的成员算，后来加入的学生在表里显示自己的全部成绩。</p>' : ''}</section>`;
+}
+
+// ── 比赛 ──
+PAGES.contests = async () => contests.length ? PAGES.contest(contests.at(-1).id) : head('比赛', '') + START;
+PAGES.contest = async (id, tab) => {
+  const D = await api('/api/contest' + query({ id })), n = D.problems.filter(p => !p.ok).length, S = `<div class="sg"><a href="${link('contest', id)}" ${tab === 'topics' ? '' : 'aria-current="true"'}><b>得分</b><span>${D.students.length} 人</span></a><a href="${link('contest', id, 'topics')}" ${tab === 'topics' ? 'aria-current="true"' : ''}><b>知识点</b><span>${n ? `${n} 道待确认` : '都确认了'}</span></a></div>`;
+  const title = head(esc(D.title), `${begun(D.begin)}，${D.problems.length} 道题${D.mismatches ? `，和榜单核对有 ${D.mismatches} 格不一致` : ''}`) + S;
+  if (tab === 'topics') return title + `<section class="card"><div class="ch"><h3>每道题考什么</h3>${D.problems.some(p => !p.ok && p.topics.length) ? `<button class="btn go" data-do="confirm" data-id="${esc(id)}">全部确认</button>` : ''}</div><p class="hint">确认后才计入弱点。几个知识点用顿号隔开，难度 1–10，可以不填。</p><datalist id="topics">${D.names.map(t => `<option>${esc(t)}</option>`).join('')}</datalist>${D.problems.map(p => `<form class="tp" data-form="topics" data-id="${esc(id)}" data-label="${esc(p.label)}"><b>${esc(p.label)} ${esc(p.title)}</b><input type="text" name="topics" list="topics" required value="${esc(p.topics.join('、'))}" aria-label="${esc(p.label)} 的知识点" placeholder="例如 最短路"><input type="number" name="difficulty" min="1" max="10" value="${p.difficulty ?? ''}" aria-label="${esc(p.label)} 的难度" placeholder="难度"><button class="btn">${p.ok ? '保存' : '确认'}</button><span class="hint">${p.ok ? '<span class="tag up">已计入</span>' : ''} ${esc(p.source)}</span></form>`).join('')}</section>`;
+  return title + (D.students.length ? `<section class="card"><div class="ch"><h3>每道题的得分率</h3>${SCALE}</div><div class="scroll"><table><thead><tr><th>名次</th><th class="l">学生</th>${D.problems.map(p => `<th>${esc(p.label)}<small>${esc(p.title)}</small></th>`).join('')}<th>合计</th></tr></thead><tbody>${D.students.map(s => `<tr><td>${s.rank}</td><th>${who(s.id)}</th>${s.cells.map(v => v === null ? '<td class="hint">没有提交</td>' : v === false ? '<td class="hint">还没评测</td>' : cell(v)).join('')}<td><b>${pc(s.rate)}</b></td></tr>`).join('')}<tr><td></td><th>全体平均</th>${D.problems.map(p => cell(p.average)).join('')}<td>${pc(D.average)}</td></tr></tbody></table></div></section>` : nothing(`比赛那天，${esc(G()?.name)}里没有人参加`, '班级统计只算比赛当天的成员。学生自己的成绩在学生页里都能看到。'));
+};
+
+// ── 外框 ──
+const MENU = [['home', 'home', '今天'], ['contests', 'cup', '比赛'], ['students', 'up', '成绩跟踪'], ['weak', 'aim', '弱点分析'], ['events', 'flag', '目标赛事'], ['class', 'people', '学生与班级']], UNDER = { contest: 'contests', student: 'students', event: 'events', 'event-new': 'events', 'class-new': 'class' };
+function nav() {
+  const on = UNDER[route.page] || route.page;
+  $('nav').innerHTML = `<b>算迹 AlgoTrace</b><select id="gsel" data-change="group" aria-label="看哪个班级或分组"><option value="">全部</option>${R.groups.map(g => `<option value="${g.id}" ${g.id === route.group ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select><div class="gl" role="group" aria-label="看哪个班级或分组"><button data-group="" aria-pressed="${!route.group}"><span>全部</span><small>${R.students.length} 人</small></button>${R.groups.map(g => `<button data-group="${g.id}" aria-pressed="${g.id === route.group}" title="${esc(g.name)}"><span>${esc(g.name)}</span><small>${KIND[g.kind]}</small></button>`).join('')}</div>${MENU.map(([p, i, t]) => `<a href="${link(p)}" ${p === on ? 'aria-current="true"' : ''}>${ic(i)}${t}</a>`).join('')}<i></i><label><input type="checkbox" data-change="names" ${showNames ? 'checked' : ''}>显示姓名</label>`;
+  $('nav').querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const L = $('list'), id = route.args[0];
+  L.hidden = !(['contests', 'contest'].includes(route.page) && contests.length || ['student'].includes(route.page) && R.students.length);
+  if (!L.hidden) L.innerHTML = route.page === 'student' ? (G()?.students || R.students).map(s => `<a class="it" href="${link('student', s)}" ${s === id ? 'aria-current="true"' : ''}><span class="ln"><b>${esc(nm(s))}</b></span></a>`).join('') : contests.slice().reverse().map(c => `<a class="it" href="${link('contest', c.id)}" ${c.id === (id || contests.at(-1).id) ? 'aria-current="true"' : ''}><span class="ln"><b>${esc(c.title)}</b><span>${begun(c.begin)}</span></span></a>`).join('');
+  L.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+}
+async function draw(keep) {
+  const mine = ++turn, [group, page, ...args] = location.hash.slice(1).split('/').map(x => { try { return decodeURIComponent(x) } catch { return '' } });
+  const top = $('out').scrollTop;
+  try {
+    R = await api('/api/roster' + (showNames ? '?names=1' : ''));
+    if (mine !== turn) return;
+    const next = { group: R.groups.some(g => g.id === group) ? group : '', page: PAGES[page] ? page : 'home', args };
+    if (next.page !== 'class' || next.group !== route.group) { if (!pick.keep) { pick.students.clear(); pick.to = ''; pick.leave = null; pick.day = '' } }
+    pick.keep = false; route = next;
+    contests = R.contests;
+    off.forEach(i => contests.some(c => c.id === i) || off.delete(i));
+    const html = await PAGES[route.page](...args);
+    if (mine !== turn) return;
+    nav();
+    $('out').innerHTML = (notice ? `<p class="warnb" role="status">${esc(notice)}</p>` : '') + html;
+    if (route.page === 'student' && $('plot')) { const D = await api('/api/student' + scoped({ id: args[0] })); if (mine !== turn) return; plot(D); window.onresize = () => plot(D) } else window.onresize = null;
+  } catch (e) {
+    if (mine !== turn) return;
+    if (R) nav();
+    $('out').innerHTML = `<section class="card" role="alert"><h3>${esc(e.message)}</h3><div class="acts"><button class="btn" data-do="again">重试</button></div></section>`;
+  }
+  notice = '';
+  document.title = ($('out').querySelector('h1')?.innerText.trim() || '') + ' · 算迹';
+  $('out').scrollTop = keep === true ? top : 0;
+}
+const say = text => { notice = text; return draw(text ? false : true) };
+// 做一件事，出错就把原因显示在页面上方，已填的内容不丢
+async function act(f) {
+  try { await f() } catch (e) {
+    $('out').querySelector('.failed')?.remove();
+    $('out').insertAdjacentHTML('afterbegin', `<p class="warnb failed" role="alert">${esc(e.message)}</p>`);
+    $('out').scrollTop = 0;
+  }
+}
+const aims = async student => student ? (await api('/api/goals' + query({ student }))).chosen : (await api('/api/events')).goals[route.group] || [];
+const setAims = async (s, f) => { await api('/api/goals', { group: route.group, student: s, events: f(await aims(s)) }); draw(true) };
+const DO = {
+  again: () => draw(), all: () => { const g = G(), L = g ? g.students : R.students, on = L.every(s => pick.students.has(s)); L.forEach(s => pick.students[on ? 'delete' : 'add'](s)); draw(true) },
+  join() { const to = route.group; Object.assign(pick, { to, leave: '', day: '', keep: true }); pick.students.clear(); location.hash = '#all/class' },
+  adjust(d) { Object.assign(pick, { to: '', leave: null, day: '', keep: true }); pick.students.clear(); pick.students.add(d.s); location.hash = (G()?.students.includes(d.s) ? '#' + route.group : '#all') + '/class' },
+  cancel: () => { pick.students.clear(); pick.to = ''; draw(true) },
+  async move() { await api('/api/roster/move', moving()); pick.students.clear(); pick.to = ''; pick.leave = null; draw() },
+  async undo(d) { await api('/api/roster/undo', { change: d.id }); draw(true) },
+  async rename() { const g = G(), h = $('out').querySelector('.hd'); h.innerHTML = `<form data-form="rename" class="q"><input type="text" name="name" value="${esc(g.name)}" maxlength="30" required aria-label="新名称" style="margin:0"><button class="btn go">保存</button></form>`; h.querySelector('input').select() },
+  async remove() { await api('/api/roster/group', { id: route.group, remove: true }); location.hash = '#all/class' },
+  'goal-drop': d => setAims(d.s, L => L.filter(i => i !== d.id)), 'goal-first': d => setAims(d.s, L => [d.id, ...L.filter(i => i !== d.id)]), 'goal-reset': d => setAims(d.s, () => []),
+  async drop(d) { await api('/api/event/drop', { id: d.id, kind: d.kind, index: +d.index }); draw(true) },
+  async archive(d) { await api('/api/event/state', { id: d.id, archived: !!d.on }); draw(true) },
+  async 'event-remove'(d) { await api('/api/event/state', { id: d.id, remove: true }); go('events') },
+  async confirm(d) { await api('/api/contest/topics', { contest: d.id, all: true }); draw(true) },
+};
+const CHANGE = {
+  group: t => switchGroup(t.value), names: t => { showNames = t.checked; draw(true) },
+  leave: t => { pick.leave = t.value; if (pick.to === t.value || !t.value && pick.to === 'out') pick.to = ''; draw(true) }, to: t => { pick.to = t.value; draw(true) }, day: t => { if (t.value) { pick.day = t.value; draw(true) } },
+  category: t => { find.category = t.value; $('found').innerHTML = eventRows(PAGES.events.data) }, archived: t => { find.archived = t.checked; $('found').innerHTML = eventRows(PAGES.events.data) },
+  from: t => go('event-new', ...(t.value ? [t.value] : [])), whose: (t, d) => go('event', d.id, d.tab, ...(t.value ? [t.value] : [])),
+  'goal-add': (t, d) => t.value && setAims(d.s, L => [...L, t.value]), award: async (t, d) => { await api('/api/goals', { group: route.group, student: d.s, event: d.id, award: t.value }); draw(true) },
+};
+const FORM = {
+  async group(v) { const r = await api('/api/roster/group', v); location.hash = `#${r.group.id}/class` },
+  async rename(v) { await api('/api/roster/group', { id: route.group, name: v.name }); draw(true) },
+  async event(v, d) { const r = await api('/api/event/save', { fields: v, id: d.id, copy: d.copy }); if (d.id) say('已保存'); else go('event', r.id, d.copy ? 'compare' : 'papers') },
+  async paste(v, d, form) { const r = await api('/api/event/paste', { id: d.id, kind: d.kind, text: v.text }); await say([r.added && `加入 ${r.added} 条`, r.updated && `更新 ${r.updated} 条`, r.bad.length && `${r.bad.length} 条没有录入，留在下面：${r.bad.slice(0, 3).map(b => `${b[0]}（${b[1]}）`).join('；')}`].filter(Boolean).join('；') || '没有内容'); const t = $('out').querySelector('textarea'); if (t) t.value = r.bad.map(b => b[0]).join('\n') },
+  async topics(v, d) { await api('/api/contest/topics', { contest: d.id, label: d.label, topics: v.topics.split(/[、,，;；]+/).map(t => t.trim()).filter(Boolean), difficulty: v.difficulty }); draw(true) },
+};
+const switchGroup = g => { const p = ['students', 'weak', 'class', 'events', 'contests'].includes(route.page) ? route.page : 'home'; location.hash = `#${g || 'all'}/${p}` };
+addEventListener('hashchange', () => draw());
+addEventListener('click', e => {
+  document.querySelectorAll('.pk[open]').forEach(x => { if (!x.contains(e.target)) x.open = false });
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.group !== undefined) switchGroup(t.dataset.group); else if (DO[t.dataset.do]) act(() => DO[t.dataset.do](t.dataset));
+});
+addEventListener('change', e => {
+  const t = e.target, d = t.dataset;
+  if (d.sel) { pick.students[t.checked ? 'add' : 'delete'](d.sel); draw(true) }
+  else if (d.count) { if (t.checked) off.delete(d.count); else if (off.size < contests.length - 1) off.add(d.count); else { t.checked = true; return } draw(true).then(() => { const k = document.querySelector('.pk'); if (k) k.open = true }) }
+  else if (CHANGE[d.change]) act(() => CHANGE[d.change](t, d));
+});
+addEventListener('input', e => { if (e.target.id === 'find') { find.text = e.target.value; $('found').innerHTML = eventRows(PAGES.events.data) } });
+addEventListener('submit', e => { e.preventDefault(); const f = e.target; act(() => FORM[f.dataset.form](Object.fromEntries(new FormData(f)), f.dataset, f)) });
+draw();
