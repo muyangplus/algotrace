@@ -75,6 +75,25 @@ python -m algotrace review data/oj.example.com-1001
 代码里有启动程序、联网、读写文件或内嵌汇编的用法时，不运行，只讲解。
 这**不是**完整的隔离：联网和读写文件只靠检查代码来挡，挡不住存心绕过的写法。不要用它运行来历不明的代码。
 
+### 成绩跟踪和弱点分析
+
+用 `connect` 取得几场比赛后，把它们连起来看：
+
+```bash
+python -m algotrace track                 # 全体学生：谁在进步、谁在退步，哪些知识点弱
+python -m algotrace track --student S3    # 一名学生：每场比赛的得分率和名次，他的弱点和错误原因
+```
+
+现在只有命令行，网页还没有做。默认显示编号，加 `--names` 显示姓名（只在本机显示）。
+
+- **同一名学生**：同一站点按账号对应，不管每场里排在第几。不同站点上用户名或姓名相同的会提示，由你用 `--same S1 S4` 确认。
+- **变化**：最近两场与全体平均的差，减去最初两场的差，至少参加 4 场才算。达到 10 个百分点，并且名次也同方向变化，才说进步或退步。
+- **弱点**：得分率低于 40%，并且至少考过 2 道题的知识点。没有提交的题算 0 分，没参加的比赛不计入。
+- **知识点**：比赛结束后，HOJ 上的题目标签会自动用上。没有标签的，用 `--guess` 让 Claude 读题面判断，核对后用 `--confirm` 确认，或用 `--set` 自己填；没有确认的不计入弱点。名称与算砚 AlgoHone 相同。
+- **错误原因**：来自讲评过的代码，新讲评的才有。
+
+学生编号与账号的对应存在 `data/private/people.json`，**不要发给别人或模型**；知识点存在 `data/topics.json`。
+
 ### HOJ 数据文件
 
 也可以不登录，直接提供一个 JSON，由比赛信息、题目、提交列表和榜单四个接口的返回拼成，格式见 `algotrace/hoj.py`。
@@ -86,7 +105,7 @@ python -m algotrace hoj.json --out trace.json --html trace.html
 
 ### 通用
 
-默认只写学生编号，加 `--names` 才写姓名。除了 `connect` 和 `review`，程序都不联网，也不把压缩包解压到磁盘。
+默认只写学生编号，加 `--names` 才写姓名。除了 `connect`、`review` 和 `track --guess`，程序都不联网，也不把压缩包解压到磁盘。
 
 没有真实数据时，用 `python tools/make_mock.py <文件夹>` 生成一场模拟比赛。
 
@@ -112,7 +131,7 @@ HOJ 部分已用一场真实的 OI 赛制比赛核对过榜单，按最高分计
 ## 测试
 
 ```bash
-python -m unittest tests.test_algotrace tests.test_connect tests.test_review
+python -m unittest tests.test_algotrace tests.test_connect tests.test_review tests.test_track
 ```
 
 `tests/golden.json` 是用 Hydro 的计分函数对 300 组随机提交算出的结果，

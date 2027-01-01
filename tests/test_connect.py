@@ -78,7 +78,7 @@ class Fake(BaseHTTPRequestHandler):
         if path == "/api/get-contest-problem":
             return self.answer([{"displayId": "A", "displayTitle": "甲题"}])
         if path == "/api/get-contest-problem-details":
-            return self.answer({"problem": {"title": "甲题", "description": "输出 YES", "timeLimit": 1000, "memoryLimit": 256}})
+            return self.answer({"tags": [{"name": "贪心"}], "problem": {"title": "甲题", "description": "输出 YES", "timeLimit": 1000, "memoryLimit": 256}})
         if path == "/api/get-submission-detail":
             if Fake.broken.get(int(q["submitId"])):
                 Fake.broken[int(q["submitId"])] -= 1
@@ -123,6 +123,19 @@ class Connect(unittest.TestCase):
         self.assertEqual(sum(p == "/api/get-submission-detail" for _, p in Fake.seen), 2)
         self.assertEqual({p for m, p in Fake.seen if m == "POST"}, {"/api/get-contest-rank"})
 
+    def test_same_number_in_every_contest(self):
+        self.addCleanup(setattr, Fake, "subs", Fake.subs)
+        client, root = HojClient(self.base), Path(self.tmp.name)
+        client.login("t", "right-pass")
+        sync(client, 7, root / "oj-7", lambda d: "page", say=lambda t: None, root=root)
+        # 下一场里 u2 先交，编号不变；新学生接着编
+        Fake.subs = [sub(5, "u2", 1, 0, 100), sub(6, "u3", 2, 0, 100), sub(7, "u1", 3, 0, 100)]
+        sync(client, 8, root / "oj-8", lambda d: "page", say=lambda t: None, root=root)
+        people = json.loads((root / "oj-8/private/names.json").read_text("utf-8"))
+        self.assertEqual({u: p["id"] for u, p in people.items()}, {"u2": "S2", "u3": "S3", "u1": "S1"})
+        tags = json.loads((root / "oj-8/problems/tags.json").read_text("utf-8"))
+        self.assertEqual(tags, {"A": {"tags": ["贪心"], "final": True}})
+
     def test_failures(self):
         client = HojClient(self.base)
         client.login("t", "right-pass")
@@ -156,7 +169,7 @@ class Connect(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("0 格不一致", r.stdout)
         kept = "".join(f.read_text("utf-8") for f in Path(self.tmp.name).rglob("*") if f.is_file())
-        self.assertIn("已登录", (next(Path(self.tmp.name).iterdir()) / "connect.log").read_text("utf-8"))
+        self.assertIn("已登录", next(Path(self.tmp.name).glob("*/connect.log")).read_text("utf-8"))
         self.assertNotIn("right-pass", r.stdout + r.stderr + kept)
         self.assertNotIn("tok1", r.stdout + r.stderr + kept)
 
