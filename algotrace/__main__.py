@@ -10,6 +10,7 @@
    python -m algotrace plugins
    python -m algotrace api <名称>          给其他程序调用，要求和回答都是 JSON
    python -m algotrace token new|list|revoke
+   python -m algotrace --version
 """
 import argparse
 import json
@@ -17,7 +18,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import algogauge, algohone, api, connect, hoj, plugins, roster, studio, track, web
+from . import __version__, algogauge, algohone, api, connect, hoj, plugins, roster, studio, track, web
 from .hydro_export import ExportError, read_export
 from .timeline import build
 
@@ -33,6 +34,8 @@ def main():
     for out in (sys.stdout, sys.stderr):
         if not out.isatty() and hasattr(out, "reconfigure"):
             out.reconfigure(encoding="utf-8")
+    if sys.argv[1:] == ["--version"]:
+        return print("算迹 " + __version__)
     if sys.argv[1:2] == ["api"]:
         return api.main(sys.argv[2:], html)
     if os.environ.get(api.VARIABLE):

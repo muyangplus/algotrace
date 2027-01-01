@@ -1,1 +1,2 @@
-"""算迹 AlgoTrace：从 OJ 的提交还原每题得分随时间的变化。"""
+"""算迹 AlgoTrace：信息学竞赛的全流程跟踪教学平台。"""
+__version__ = "0.1.0.dev0"      # .dev0 表示还没有发布，规则见 docs/releasing.md
