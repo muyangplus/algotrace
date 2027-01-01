@@ -1,277 +1,464 @@
-"""网页用的接口：把各模块的结果整理成页面要的样子。计算都在 stats、events 和 roster 里，这里不另算。"""
-from . import classroom, stats
+"""python -m algotrace api <名称> [--root data]：给其他程序调用，用法见 docs/api.md。
+
+标准输入是一个 JSON 对象，标准输出是一行 JSON，格式与 algohone api 相同。
+环境变量 ALGOTRACE_API_TOKEN 是令牌，设置后只能做它允许的事；没有设置时不限制，和教师自己运行命令一样。
+"""
+import argparse
+import contextlib
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+from datetime import date
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from . import algogauge, claude_api, claude_cli, classroom, connect, stats
+from .claude_cli import ClaudeError
 from .classroom import ClassroomError, Topics
-from .events import SCORING, TEMPLATES, Events, compare, estimate, training
-from .roster import KINDS, Roster
+from .events import Events
+from .hoj_client import HojClient, HojError, parse_url
+from .hydro_export import ExportError
+from .review import ReviewError, review, verdict
+from .roster import KINDS, Roster, check_day
+from .tokens import DAYS, PERMISSIONS, WRITE_DAYS, Codes, Refused, Tokens, writes
+
+VERSION = 1
+VARIABLE = "ALGOTRACE_API_TOKEN"
+LIMIT = 1 << 20
+FILE = re.compile(r"(S\d+)-(\w+)-(\d+)\.\w+")
+NEED = object()     # 必填
+OPERATIONS = {}
 
 
-def register(web):
-    for add in (roster_routes, track_routes, event_routes):
-        add(web)
+def operation(name, permission, two_steps=False, /, **fields):
+    """登记一个接口。fields 是要求里的字段：(类型, 默认值)。
+
+    two_steps 的接口收到要求后返回 (预演, 执行)，带上确认码时才执行。
+    """
+    def add(f):
+        OPERATIONS[name] = {"permission": permission, "two_steps": two_steps, "fields": fields, "run": f}
+        return f
+    return add
 
 
-def scope(web, query):
-    """一个班级或分组的比赛和学生；没有选就是全部。contests 是只计入哪些比赛，用逗号隔开。"""
-    data = classroom.load(web.root)
-    only = set(filter(None, query.get("contests", "").split(",")))
-    contests = [c for c in data["contests"] if not only or c["id"] in only]
-    group = query.get("group") or None
-    if not group:
-        return contests, data["people"]
-    roster = Roster(web.root)
-    now = set(roster.at(group, web.today()))
-    return roster.limit(contests, group), [x for x in data["people"] if x in now]
+def usage(text):
+    return Refused("usage", text)
 
 
-def head(c):
-    return {"id": c["id"], "title": c["title"], "begin": c["begin"]}
-
-
-def pending(contests):
-    return [{**head(c), "count": n} for c in contests if (n := sum(not p["ok"] for p in c["problems"]))]
-
-
-def student_of(people, who):
-    if who not in people:
-        raise ClassroomError("没有这名学生的成绩")
-    return who
-
-
-def roster_routes(web):
-    root = web.root
-
-    def chosen(v):
-        """请求里的成员变动。学生必须是已有的编号。"""
-        students = v.get("students")
-        if not isinstance(students, list) or not all(isinstance(s, str) for s in students):
-            raise ClassroomError("没有选学生")
-        people = classroom.register(root)
-        for s in students:
-            people.find(s)
-        return students, v.get("day") or web.today(), v.get("to") or None, v.get("leave") or None
-
-    @web.route("GET", "/api/roster")
-    def show(query):
-        roster, people, today = Roster(root), classroom.register(root), web.today()
-        last = roster.changes[-1] if roster.changes else None
-        return {"today": today, "kinds": KINDS, "students": [p["id"] for p in people.list],
-                "names": classroom.names(root, people) if query.get("names") == "1" else {},
-                "groups": [{**g, "students": roster.at(g["id"], today)} for g in roster.groups],
-                "contests": [head({"id": f.name, **t}) for t, f in classroom.traces(root)],
-                "members": roster.history(), "undo": last and {"id": last["id"], "text": last["text"]}}
-
-    @web.route("POST", "/api/roster/group")
-    def group(v):
-        roster = Roster(root)
-        if v.get("remove"):
-            roster.remove_group(v.get("id"))
-            g = None
+def read_request(text, fields, two_steps):
+    try:
+        given = json.loads(text) if text.strip() else {}
+    except ValueError:
+        given = None
+    if not isinstance(given, dict):
+        raise usage("标准输入要是一个 JSON 对象")
+    fields = {**fields, **({"confirm": (str, None)} if two_steps else {})}
+    extra = set(given) - set(fields)
+    if extra:
+        raise usage(f"不认识的字段：{'、'.join(sorted(extra))}")
+    out = {}
+    for name, (kind, default) in fields.items():
+        value = given.get(name)
+        if value is None:
+            if default is NEED:
+                raise usage(f"缺少 {name}")
+            out[name] = default
+        elif not isinstance(value, kind) or isinstance(value, bool) and kind is not bool:
+            raise usage(f"{name} 的类型不对")
+        elif kind is list and not all(isinstance(x, str) for x in value):
+            raise usage(f"{name} 里只能是文字")
         else:
-            g = roster.rename_group(v["id"], v.get("name")) if v.get("id") else roster.add_group(v.get("name"), v.get("kind"))
+            out[name] = value
+    return out
+
+
+# ── 读比赛 ──
+
+def chosen(root, name):
+    """-> (trace, 文件夹, 场内编号 -> 全部比赛里的编号)"""
+    for trace, folder in classroom.traces(root):
+        if folder.name == name:
+            owner, known = classroom.register(root).owner, classroom.accounts(folder)
+            return trace, folder, {str(s["uid"]): owner[known.get(str(s["uid"]), (folder.name, str(s["uid"])))] for s in trace["students"]}
+    raise usage(f"没有比赛 {name}")
+
+
+@operation("contests", "read_results")
+def contests(root, q, page):
+    return {"contests": [{"id": f.name, "title": t["title"], "rule": t["rule"], "begin": t["begin"], "end": t["end"],
+                          "students": len(t["students"]), "checked": t["checked"], "mismatches": len(t["mismatches"]),
+                          "problems": [{"label": p["label"], "title": p["title"], "full": p["full"]} for p in t["problems"]]}
+                         for t, f in classroom.traces(root)]}
+
+
+@operation("results", "read_results", contest=(str, NEED))
+def results(root, q, page):
+    t, folder, who = chosen(root, q["contest"])
+    label = {str(p["pid"]): p["label"] for p in t["problems"]}
+    return {"contest": folder.name, "title": t["title"], "rule": t["rule"], "begin": t["begin"], "end": t["end"],
+            "problems": [{"label": p["label"], "title": p["title"], "full": p["full"]} for p in t["problems"]],
+            "students": [{"id": who[str(s["uid"])], "total": s["total"], "problems": {label[k]: v for k, v in s["problems"].items()}}
+                         for s in t["students"]],
+            "mismatches": [{"student": who[str(m["uid"])], "problem": label[str(m["pid"])]} for m in t["mismatches"]
+                           if str(m.get("uid")) in who and str(m.get("pid")) in label]}
+
+
+def files(folder, who):
+    found = []
+    for path in (folder / "code").glob("*"):
+        m = FILE.fullmatch(path.name)
+        if m:
+            found.append({"file": path.name, "student": who.get(m[1]), "problem": m[2], "no": int(m[3]),
+                          "reviewed": (folder / "review" / f"{path.stem}.json").exists()})
+    return sorted(found, key=lambda x: (x["problem"], x["file"].split("-")[0], x["no"]))
+
+
+def one_file(folder, name):
+    path = folder / "code" / name
+    if not FILE.fullmatch(name) or not path.is_file():
+        raise usage(f"没有代码 {name}")
+    return path
+
+
+@operation("code", "read_code", contest=(str, NEED), file=(str, None))
+def code(root, q, page):
+    _, folder, who = chosen(root, q["contest"])
+    if q["file"] is None:
+        return {"files": files(folder, who)}
+    path = one_file(folder, q["file"])
+    entry = next(x for x in files(folder, who) if x["file"] == path.name)
+    done = classroom.read(folder / "review" / f"{path.stem}.json", None)
+    return {**entry, "code": path.read_text("utf-8"), "review": done and {"text": done.get("text", ""), "verdict": verdict(done)}}
+
+
+# ── 跟踪 ──
+
+@operation("tracking", "read_tracking", student=(str, None), group=(str, None), contests=(list, None))
+def tracking(root, q, page):
+    data = classroom.load(root, q["contests"])
+    unknown = set(q["contests"] or []) - {c["id"] for c in data["contests"]}
+    if unknown:
+        raise usage(f"没有比赛 {'、'.join(sorted(unknown))}，或它还没有成绩")
+    found, people = data["contests"], data["people"]
+    if q["group"]:
+        roster = Roster(root)
+        found, now = roster.limit(found, q["group"]), roster.at(q["group"], date.today().isoformat())
+        people = [x for x in people if x in now]
+    if q["student"] and q["student"] not in data["people"]:
+        raise usage(f"这些比赛里没有学生 {q['student']}")
+    who = q["student"]
+    return {"students": [{"id": x, **stats.track(found, x)} for x in ([who] if who else people)],
+            "topics": stats.by_topic(found, who), "weak": stats.weak(found, who)}
+
+
+@operation("topics", "read_tracking")
+def topics(root, q, page):
+    return {"names": [{"name": k, "group": v} for k, v in classroom.GROUP.items()],
+            "problems": [{"contest": c["id"], "problem": p["label"], "title": p["title"], "topics": p["topics"],
+                          "difficulty": p["difficulty"], "source": p["source"], "confirmed": p["ok"]}
+                         for c in classroom.load(root)["contests"] for p in c["problems"]]}
+
+
+@operation("groups", "read_tracking", day=(str, None))
+def groups(root, q, page):
+    roster, day = Roster(root), check_day(q["day"] or date.today().isoformat())
+    return {"day": day, "groups": [{**g, "students": roster.at(g["id"], day)} for g in roster.groups], "members": roster.history(),
+            "undo": roster.changes[-1]["id"] if roster.changes else None}
+
+
+@operation("names", "read_names")
+def names(root, q, page):
+    people = classroom.register(root)
+    real = classroom.names(root, people)
+    return {"students": [{"id": p["id"], "name": real.get(p["id"]), "accounts": [{"site": s, "user": u} for s, u in p["accounts"]]}
+                         for p in people.list],
+            "maybeSame": [{"students": [a, b], "why": why} for a, b, why in classroom.same_person(root, people)]}
+
+
+# ── 学生与班级 ──
+
+@operation("add-group", "manage_students", name=(str, NEED), kind=(str, NEED))
+def add_group(root, q, page):
+    roster = Roster(root)
+    g = roster.add_group(q["name"], q["kind"])
+    roster.save()
+    return {"group": g, "kinds": KINDS}
+
+
+@operation("rename-group", "manage_students", group=(str, NEED), name=(str, NEED))
+def rename_group(root, q, page):
+    roster = Roster(root)
+    g = roster.rename_group(q["group"], q["name"])
+    roster.save()
+    return {"group": g}
+
+
+@operation("remove-group", "manage_students", True, group=(str, NEED))
+def remove_group(root, q, page):
+    roster = Roster(root)
+    g = dict(roster.group(q["group"]))
+    roster.remove_group(g["id"])
+    return {"lines": [f"删除「{g['name']}」"], "group": g}, lambda: roster.save() or {}
+
+
+@operation("move", "manage_students", True, students=(list, NEED), day=(str, None), to=(str, None), leave=(str, None))
+def move(root, q, page):
+    roster, people = Roster(root), classroom.register(root)
+    for s in q["students"]:
+        people.find(s)
+    plan = roster.plan(q["students"], q["day"] or date.today().isoformat(), q["to"], q["leave"])
+    shown = {"lines": roster.describe(plan), "plan": plan}
+    if plan["errors"] or not plan["go"] + plan["stay"]:
+        return shown, None
+
+    def run():
+        change = roster.move(q["students"], plan["day"], q["to"], q["leave"])
         roster.save()
-        return {"group": g}
-
-    @web.route("POST", "/api/roster/plan")
-    def plan(v):
-        roster = Roster(root)
-        found = roster.plan(*chosen(v))
-        return {**found, "lines": roster.describe(found)}
-
-    @web.route("POST", "/api/roster/move")
-    def move(v):
-        roster = Roster(root)
-        change = roster.move(*chosen(v))
-        roster.save()
-        return {"change": change}
-
-    @web.route("POST", "/api/roster/undo")
-    def undo(v):
-        roster = Roster(root)
-        change = roster.undo(v.get("change"))
-        roster.save()
-        return {"change": change}
+        return {"change": change["id"]}
+    return shown, run
 
 
-def track_routes(web):
-    def rows(contests, people):
-        return [{"id": x, **stats.track(contests, x), "total": stats.total(contests, x)} for x in people]
-
-    @web.route("GET", "/api/track")
-    def track(query):
-        contests, people = scope(web, query)
-        return {"contests": [{**head(c), "average": stats.rate(c)} for c in contests], "students": rows(contests, people),
-                "average": stats.total(contests), "pending": pending(contests)}
-
-    @web.route("GET", "/api/student")
-    def student(query):
-        contests, _ = scope(web, query)
-        everyone = {x for c in contests for x in c["scores"]}
-        who, roster = query.get("id"), Roster(web.root)
-        classroom.register(web.root).find(who)
-        scores = {c["id"]: {"got": sum(v or 0 for v in c["scores"][who].values()), "count": len(c["problems"]),
-                            "inside": c.get("members") is None or who in c["members"]} for c in contests if who in c["scores"]}
-        weak = stats.weak(contests, who) if who in everyone else []
-        for w in weak:
-            for p in w["problems"]:
-                note = next((c["reviews"].get((who, p["label"])) for c in contests if c["id"] == p["contest"]), None)
-                p["review"] = note and {"cause": note["cause"], "summary": note["summary"]}
-        return {"id": who, "contests": [head(c) for c in contests], "averages": [stats.rate(stats.peers(c)) for c in contests], "track": stats.track(contests, who),
-                "scores": scores, "weak": weak, "members": roster.history(who)}
-
-    @web.route("GET", "/api/weak")
-    def weak(query):
-        contests, people = scope(web, query)
-        each = {x: {t["topic"]: t["rate"] for t in stats.by_topic(contests, x)} for x in people}
-        topics = [{**t, "group": classroom.GROUP[t["topic"]], "count": len(t["problems"]), "problems": None,
-                   "low": sum(1 for x in people if each[x].get(t["topic"], 1) < stats.WEAK - stats.EPS)} for t in stats.by_topic(contests)]
-        return {"contests": [head(c) for c in contests], "topics": topics, "pending": pending(contests)}
-
-    @web.route("GET", "/api/topic")
-    def topic(query):
-        contests, people = scope(web, query)
-        name = query.get("name")
-        entry = next((t for t in stats.by_topic(contests) if t["topic"] == name), None)
-        if not entry:
-            raise ClassroomError("选中的比赛没有考过这个知识点，或者还没有确认")
-        index = {c["id"]: c for c in contests}
-        cells = {x: [index[p["contest"]]["scores"].get(x, {}).get(p["label"], False) for p in entry["problems"]] for x in people}
-        each = {x: next((t["rate"] for t in stats.by_topic(contests, x) if t["topic"] == name), None) for x in people}
-        return {**entry, "group": classroom.GROUP[name], "titles": {c["id"]: c["title"] for c in contests},
-                "detail": next((w for w in stats.weak(contests) if w["topic"] == name), None),
-                # 没参加是 false，参加了没有提交是 null
-                "students": sorted(({"id": x, "cells": cells[x], "rate": each[x]} for x in people if each[x] is not None), key=lambda x: x["rate"]),
-                "pending": pending(contests)}
-
-    @web.route("GET", "/api/contest")
-    def contest(query):
-        contests, _ = scope(web, query)
-        c = next((c for c in contests if c["id"] == query.get("id")), None)
-        if not c:
-            raise ClassroomError("没有这场比赛")
-        people = stats.everyone(c)
-        return {**head(c), "rule": c["rule"], "problems": [{**p, "average": stats.mean(stats.rates(c, [p]))} for p in c["problems"]],
-                "average": stats.rate(c), "mismatches": c["mismatches"],
-                # 没有提交是 null，交了还没评测是 false
-                "students": sorted(({"id": x, "cells": [c["scores"][x].get(p["label"], False) for p in c["problems"]], "rate": stats.rate(c, x), "rank": stats.rank(c, x)} for x in people),
-                                   key=lambda x: x["rank"]),
-                "names": list(classroom.GROUP)}
-
-    @web.route("POST", "/api/contest/topics")
-    def topics(v):
-        folder = web.root / str(v.get("contest"))
-        if folder.name not in {c.name for _, c in classroom.traces(web.root)} or folder.parent != web.root:
-            raise ClassroomError("没有这场比赛")
-        labels = [p["label"] for t, f in classroom.traces(web.root) if f.name == folder.name for p in t["problems"]]
-        known = Topics(web.root)
-        if v.get("all"):
-            for x in labels:
-                if known.get(folder, x)["topics"]:
-                    known.confirm(folder, x)
-        elif v.get("label") not in labels:
-            raise ClassroomError("没有这道题")
-        elif not isinstance(v.get("topics"), list) or not v["topics"]:
-            raise ClassroomError("请填写知识点")
-        else:
-            level = v.get("difficulty")
-            known.set(folder, v["label"], [str(t) for t in v["topics"]], int(level) if str(level or "").isdigit() else None)
-        known.save()
-        return {"ok": True}
+@operation("undo-move", "manage_students", change=(str, NEED))
+def undo_move(root, q, page):
+    roster = Roster(root)
+    change = roster.undo(q["change"])
+    roster.save()
+    return {"change": change["id"], "text": change["text"]}
 
 
-def event_routes(web):
-    root = web.root
+@operation("merge-students", "manage_students", True, keep=(str, NEED), other=(str, NEED))
+def merge_students(root, q, page):
+    people, roster, events = classroom.register(root), Roster(root), Events(root)
+    people.merge(q["keep"], q["other"], classroom.load(root)["contests"])
+    moved, aims = roster.merge(q["keep"], q["other"]), events.merge(q["keep"], q["other"])
 
-    def goal(events, group, student):
-        return {"group": events.goals.get(group, []), "chosen": events.chosen(group, student), "own": events.own(group, student)}
+    def run():
+        people.save()
+        if moved:
+            roster.save()
+        if aims:
+            events.save()
+        return {}
+    return {"lines": [f"{q['other']} 的全部比赛、成员记录和目标并给 {q['keep']}，编号 {q['other']} 不再使用"]}, run
 
-    @web.route("GET", "/api/events")
-    def show(query):
-        events, roster = Events(root), Roster(root)
-        name = {g["id"]: g["name"] for g in roster.groups}
-        used = {}
-        for key, chosen in events.goals.items():
-            group, _, student = key.partition("/")
-            for eid in chosen:
-                u = used.setdefault(eid, {"groups": [], "students": set()})
-                if student:
-                    u["students"].add(student)
-                elif group in name:
-                    u["groups"].append(name[group])
-        return {"today": web.today(), "scoring": SCORING, "templates": TEMPLATES, "goals": {k: v for k, v in events.goals.items() if "/" not in k},
-                "events": [{**{k: v for k, v in e.items() if k not in ("papers", "outline", "lines")},
-                            "count": {k: len(e[k]) for k in ("papers", "outline", "lines")},
-                            "groups": used.get(e["id"], {}).get("groups", []), "students": len(used.get(e["id"], {}).get("students", ()))}
-                           for e in events.list]}
 
-    @web.route("GET", "/api/event")
-    def event(query):
-        events = Events(root)
-        e = events.get(query.get("id"))
-        contests, people = scope(web, query)
-        who = student_of(people, query["student"]) if query.get("student") else None
-        return {"event": e, "people": people, "compare": compare(e, contests, who), "estimate": estimate(e, contests, who),
-                "training": training(e, contests, who)}
+# ── 知识点 ──
 
-    @web.route("POST", "/api/event/save")
-    def save(v):
-        events = Events(root)
-        e = events.put(v.get("fields") or {}, v.get("id"), v.get("copy"))
-        events.save()
-        return {"id": e["id"]}
+def one_problem(root, q):
+    trace, folder, _ = chosen(root, q["contest"])
+    if q["problem"] not in [p["label"] for p in trace["problems"]]:
+        raise usage(f"这场比赛没有题目 {q['problem']}")
+    return Topics(root), folder
 
-    @web.route("POST", "/api/event/state")
-    def state(v):
-        events = Events(root)
-        if v.get("remove"):
-            events.remove(v.get("id"))
-        else:
-            events.archive(v.get("id"), v.get("archived"))
-        events.save()
-        return {"ok": True}
 
-    @web.route("POST", "/api/event/paste")
-    def paste(v):
-        events = Events(root)
-        result = events.paste(v.get("id"), v.get("kind"), v.get("text"))
-        events.save()
-        return result
+@operation("set-topics", "manage_topics", contest=(str, NEED), problem=(str, NEED), topics=(list, NEED), difficulty=(int, None))
+def set_topics(root, q, page):
+    store, folder = one_problem(root, q)
+    if not q["topics"]:
+        raise usage("topics 不能是空的")
+    store.set(folder, q["problem"], q["topics"], q["difficulty"])
+    store.save()
+    return store.get(folder, q["problem"])
 
-    @web.route("POST", "/api/event/drop")
-    def drop(v):
-        events = Events(root)
-        events.drop(v.get("id"), v.get("kind"), v.get("index"))
-        events.save()
-        return {"ok": True}
 
-    def place(v):
-        group = Roster(root).group(v.get("group"))["id"]
-        who = v.get("student") or None
-        if who:
-            classroom.register(root).find(who)
-        return group, who
+@operation("confirm-topics", "manage_topics", contest=(str, NEED), problem=(str, NEED))
+def confirm_topics(root, q, page):
+    store, folder = one_problem(root, q)
+    store.confirm(folder, q["problem"])
+    store.save()
+    return store.get(folder, q["problem"])
 
-    @web.route("GET", "/api/goals")
-    def goals(query):
-        """一个班级或分组里每名学生离主要目标多远；给出 student 就列出他的每个目标。"""
-        events, (group, who) = Events(root), place(query)
-        contests, people = scope(web, query)
 
-        def one(student, eid):
-            e, want = events.get(eid), events.wanted(group, student, eid)
-            far = estimate(e, contests, student)
-            return {"event": eid, "name": e["name"], "want": want, "estimate": far, "training": training(e, contests, student, 2),
-                    "gap": None if far["missing"] else far["bars"][want] - far["value"]}
-        if who:
-            return {**goal(events, group, who), "goals": [one(who, eid) for eid in events.chosen(group, who)]}
-        return {"chosen": events.goals.get(group, []), "students": [
-            {"id": x, "own": events.own(group, x), **one(x, events.chosen(group, x)[0])} for x in people if events.chosen(group, x)]}
+# ── 讲评、取得比赛 ──
 
-    @web.route("POST", "/api/goals")
-    def choose(v):
-        events, (group, who) = Events(root), place(v)
-        if v.get("award") and who:
-            events.want(group, who, v.get("event"), v["award"])
-        else:
-            events.choose(group, v.get("events"), who)
-        events.save()
-        return {"ok": True}
+@operation("review", "review", contest=(str, NEED), file=(str, NEED), engine=(str, "cli"))
+def review_code(root, q, page):
+    _, folder, _ = chosen(root, q["contest"])
+    one_file(folder, q["file"])
+    if q["engine"] not in ("cli", "api"):
+        raise usage("engine 只能是 cli 或 api")
+    done = review(folder, q["file"], lambda kind, value: kind == "step" and print(value, flush=True),
+                  ask=claude_cli.ask if q["engine"] == "cli" else claude_api.asker(""))
+    return {"text": done["text"], "verdict": verdict(done), "verified": done["ok"]}
+
+
+@operation("fetch", "fetch", url=(str, NEED), login=(dict, NEED), contest=(int, None), site=(str, None))
+def fetch(root, q, page):
+    """写了 contest 是算衡，url 是管理端的网址；没写是 HOJ，url 是比赛页面的网址。"""
+    login = q["login"]
+    if not all(isinstance(x, str) and x for x in login.values()) or set(login) not in ({"token"}, {"user", "password"}):
+        raise usage("login 要写 token，或者 user 和 password")
+    if q["contest"] is not None:
+        if "token" not in login or not re.fullmatch(r"[\x21-\x7e]+", login["token"]):
+            raise usage("算衡只能用令牌，里面不能有空格和中文")
+        base = algogauge.address(q["url"])
+        folder = algogauge.place(root, base, q["contest"], q["site"])
+        client = algogauge.Client(base, login["token"])
+        client.check()
+        done = algogauge.sync(client, q["contest"], folder, page, root, connect.logger(folder / "connect.log"))
+        return {"contest": folder.name, "new": done["new"], "held": done["held"], "lost": done["lost"], "warnings": done["trace"]["warnings"]}
+    if q["site"]:
+        raise usage("site 只用于算衡")
+    base, cid = parse_url(q["url"])
+    if base.lower().startswith("http:") and urlsplit(base).hostname not in ("localhost", "127.0.0.1", "::1"):
+        raise usage("这个网址不是 https，密码会明文经过网络。请改用 https，或自己运行 connect 确认后取得。")
+    client = HojClient(base)
+    try:
+        client.use_token(login["token"]) if "token" in login else client.login(login["user"], login["password"])
+    except HojError as e:
+        raise Refused("login", f"登录失败：{e}") from None
+    folder = connect.place(root, base, cid)
+    connect.sync(client, cid, folder, page, connect.logger(folder / "connect.log"), root)
+    return {"contest": folder.name}
+
+
+# ── 调用 ──
+
+def record(root, entry, name, q, result):
+    """每次调用记一行，拒绝的也记。不记令牌、密码、代码和姓名，所以只记认得出的编号。"""
+    q = q or {}
+    target = {k: q[k] for k in ("contest", "problem", "file") if isinstance(q.get(k), (str, int)) and len(str(q[k])) <= 100} if result == "ok" else {}
+    ids = [x for k in ("student", "keep", "other", "students") for x in (q.get(k) if isinstance(q.get(k), list) else [q.get(k)])
+           if isinstance(x, str) and re.fullmatch(r"S\d{1,9}", x)]
+    if ids:
+        target["students"] = ids
+    path = root / "private" / "api.log"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "token": entry and f"{entry['id']} {entry['name']}", "operation": name, **target, "result": result}
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(line, ensure_ascii=False) + "\n")
+
+
+def about(root, entry):
+    allowed = [n for n, o in OPERATIONS.items() if not entry or o["permission"] in entry["permissions"]]
+    return {"program": "algotrace", "root": str(root.resolve()), "operations": ["info", *allowed],
+            "token": entry and {"name": entry["name"], "permissions": entry["permissions"], "expires": entry["expires"]}}
+
+
+def perform(root, name, text, entry, page, seen):
+    if name != "info" and name not in OPERATIONS:
+        raise usage(f"没有接口 {name}")
+    o = OPERATIONS.get(name, {"permission": None, "two_steps": False, "fields": {}})
+    if entry and o["permission"] and o["permission"] not in entry["permissions"]:
+        raise Refused("forbidden", f"这枚令牌没有 {o['permission']} 权限")
+    q = read_request(text, o["fields"], o["two_steps"])
+    seen.update(q)
+    if name == "info":
+        return about(root, entry)
+    if not o["two_steps"]:
+        return o["run"](root, q, page)
+    code = q.pop("confirm")
+    preview, run = o["run"](root, q, page)
+    mark = hashlib.sha256(json.dumps([entry and entry["id"], name, q, preview], sort_keys=True).encode()).hexdigest()
+    codes = Codes(root)
+    if code is not None and codes.use(code, mark) and run:
+        return {**preview, **run(), "stage": "done"}
+    shown = {**preview, "stage": "preview", "confirm": codes.new(mark) if run else None}
+    if code is not None:
+        raise Changed(shown)
+    return shown
+
+
+class Changed(Refused):
+    def __init__(self, shown):
+        super().__init__("changed", "确认码无效，或内容在预演之后有变化。没有执行，这是新的预演。")
+        self.shown = shown
+
+
+def call(root, name, text, token="", page=lambda trace: ""):
+    """-> (回答, 退出码)"""
+    root, entry, seen = Path(root), None, {}
+    try:
+        if not root.is_dir():
+            raise usage(f"没有文件夹 {root}")
+        if token:
+            entry = Tokens(root).check(token)
+        answer = {"api": VERSION, "ok": True, "message": "", **perform(root, name, text, entry, page, seen)}
+    except Refused as e:
+        answer = {"api": VERSION, "ok": False, "error": e.code, "message": str(e), **getattr(e, "shown", {})}
+    except (ClassroomError, ReviewError, ClaudeError, HojError, ExportError, OSError) as e:
+        answer = {"api": VERSION, "ok": False, "error": "failed", "message": str(e)}
+    except Exception as e:      # 出了没想到的错，也要回答一行 JSON
+        answer = {"api": VERSION, "ok": False, "error": "failed", "message": f"程序出错：{type(e).__name__} {e}"}
+    if root.is_dir():
+        try:
+            record(root, entry, name if name in OPERATIONS or name == "info" else "?", seen, "ok" if answer["ok"] else answer["error"])
+        except OSError as e:
+            print(f"写不了调用记录：{e}", file=sys.stderr)
+    return answer, 0 if answer["ok"] else 2 if answer["error"] == "usage" else 1
+
+
+def main(argv, page):
+    ap = argparse.ArgumentParser(prog="algotrace api", description="给其他程序调用，用法见 docs/api.md")
+    ap.add_argument("name", help="接口名称，info 列出全部")
+    ap.add_argument("--root", default="data", help="存放比赛的文件夹，默认 data")
+    args = ap.parse_args(argv)
+    raw = b"" if sys.stdin.isatty() else sys.stdin.buffer.read(LIMIT + 1)
+    try:
+        text = raw.decode("utf-8-sig") if len(raw) <= LIMIT else "太长"
+    except UnicodeDecodeError:
+        text = "编码不对"
+    with contextlib.redirect_stdout(sys.stderr):        # 进度写到标准错误
+        answer, code = call(args.root, args.name, text, os.environ.get(VARIABLE, ""), page)
+    print(json.dumps(answer, ensure_ascii=False))
+    sys.exit(code)
+
+
+# ── 签发令牌 ──
+
+def ask_new(store):
+    name = input("给令牌起个名称，写明给谁用：")
+    for i, (key, text) in enumerate(PERMISSIONS.items(), 1):
+        print(f"  {i}. {key}：{text}" + ("（会看到真实姓名，确有需要才选）" if key == "read_names" else ""))
+    picked = re.findall(r"\d+", input("选哪几项权限，写数字，用空格隔开："))
+    keys = list(PERMISSIONS)
+    if not picked or not all(1 <= int(x) <= len(keys) for x in picked):
+        raise ClassroomError("没有选权限，或数字不对")
+    permissions = [keys[int(x) - 1] for x in picked]
+    usual = WRITE_DAYS if writes(permissions) else DAYS
+    days = input(f"有效几天，直接回车是 {usual} 天，0 是不过期：").strip() or str(usual)
+    if not days.isdigit():
+        raise ClassroomError("天数要是数字")
+    return store.issue(name, permissions, int(days) or None)
+
+
+def token_main(argv):
+    ap = argparse.ArgumentParser(prog="algotrace token", description="管理给其他程序用的令牌")
+    ap.add_argument("do", choices=("new", "list", "revoke"), help="new 签发，list 列出，revoke 撤销")
+    ap.add_argument("id", nargs="?", type=int, help="要撤销的令牌编号")
+    ap.add_argument("--root", default="data", help="存放比赛的文件夹，默认 data")
+    args = ap.parse_args(argv)
+    root = Path(args.root)
+    day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t))  # noqa: E731
+    try:
+        if not root.is_dir():
+            raise ClassroomError(f"没有文件夹 {root}，请先取得一场比赛。")
+        store = Tokens(root)
+        if args.do == "list":
+            for t in store.list:
+                state = f"{day(t['revoked'])} 已撤销" if t["revoked"] else "不过期" if not t["expires"] else (
+                    f"{day(t['expires'])} " + ("已过期" if t["expires"] <= time.time() else "到期"))
+                print(f"{t['id']}. {t['name']}，{state}：{'、'.join(t['permissions'])}")
+            if not store.list:
+                print("还没有签发过令牌。")
+            return
+        if not sys.stdin.isatty():
+            raise ClassroomError("签发和撤销令牌要由你自己在终端里操作。")
+        if args.do == "revoke":
+            if args.id is None:
+                raise ClassroomError("请写明编号，用 token list 查看")
+            entry = store.revoke(args.id)
+            store.save()
+            print(f"已撤销「{entry['name']}」，立即生效。")
+            return
+        text, entry = ask_new(store)
+        store.save()
+        print(f"\n{text}\n\n只显示这一次，请现在复制。对方把它放在环境变量 {VARIABLE} 里使用。")
+        print("有效期：" + (f"到 {day(entry['expires'])}" if entry["expires"] else "不过期") + f"。撤销：token revoke {entry['id']}")
+    except ClassroomError as e:
+        sys.exit(f"[错误] {e}")
+    except (KeyboardInterrupt, EOFError):
+        print("\n已取消。")

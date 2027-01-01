@@ -171,6 +171,11 @@ def logger(path):
     return say
 
 
+def place(root, base, cid):
+    """一场比赛的文件夹：站点-比赛编号。"""
+    return Path(root) / f"{re.sub(r'[^A-Za-z0-9.-]', '_', urlsplit(base).netloc)}-{cid}"
+
+
 def sign_in(client):
     token = os.environ.get("HOJ_TOKEN")
     if token:
@@ -193,7 +198,7 @@ def main(argv, page):
             if input("仍然继续请输入 y：").strip().lower() != "y":
                 return
         client = HojClient(base)
-        folder = Path(args.out) / f"{re.sub(r'[^A-Za-z0-9.-]', '_', site.netloc)}-{cid}"
+        folder = place(args.out, base, cid)
         say = logger(folder / "connect.log")
         for left in (2, 1, 0):
             try:

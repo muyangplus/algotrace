@@ -1,6 +1,6 @@
 """python -m algotrace web [data]：算迹的网页。只在本机 127.0.0.1 上打开，别的电脑打不开。
 
-页面在 pages/ 里，只通过接口取数据。各模块把自己的接口登记进来，现有的在 api.py：
+页面在 pages/ 里，只通过接口取数据。各模块把自己的接口登记进来，现有的在 routes.py：
 
     @web.route("GET", "/api/某功能")
     def 某功能(query): ...      # GET 收到地址里的参数，POST 收到 JSON 对象；返回能转成 JSON 的值
@@ -16,7 +16,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
-from . import api
+from . import routes
 from .classroom import ClassroomError
 from .local import LocalHandler
 
@@ -30,7 +30,7 @@ class Web:
         self.token = secrets.token_urlsafe(24)
         self.lock = threading.Lock()        # 读文件、改、写回要连着做完
         self.routes = {}
-        api.register(self)
+        routes.register(self)
 
     def route(self, method, path):
         def add(f):
