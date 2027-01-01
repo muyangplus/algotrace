@@ -24,6 +24,7 @@ from .algohone_install import HIDE
 from .classroom import ClassroomError
 
 INSTALL = "python -m algotrace plugins install algohone"
+TOKEN = "AHO_API_TOKEN"      # 教师在算砚里签发的访问令牌，可以不设
 RULES = ("oi", "ioi", "acm")
 
 
@@ -51,9 +52,11 @@ def command():
     raise ClassroomError(f"没有找到算砚。请先安装：{INSTALL}")
 
 
-def environment(origin=None):
-    """运行算砚用的环境变量。"""
+def environment(origin=None, token=False):
+    """运行算砚用的环境变量。算砚的访问令牌只限制对外接口，只交给它，不交给算砚的页面和其他命令。"""
     env = dict(os.environ)
+    if not token:
+        env.pop(TOKEN, None)
     # 算砚的脚本要用 Python。Windows 上的 python 命令可能只是应用商店的占位，所以告诉它用正在运行算迹的这一个
     env.setdefault("AHO_PYTHON", sys.executable)
     if algohone_install.current():
@@ -158,10 +161,13 @@ def version():
 
 
 def operations():
-    """-> 算砚对外接口的名称；没有安装，或版本太旧没有对外接口时是空的。"""
+    """-> 这个版本的算砚有哪些对外接口；没有安装，或版本太旧没有对外接口时是空的。
+
+    问的是程序，不是令牌能做什么，所以不带令牌：令牌只能用于签发时的题目文件夹，在空文件夹里会被拒绝。
+    """
     with tempfile.TemporaryDirectory() as empty:
         try:
-            return tuple(call(empty, "info", wait=15)["operations"])
+            return tuple(call(empty, "info", wait=15, token=False)["operations"])
         except (ClassroomError, KeyError, TypeError):
             return ()
 
@@ -181,10 +187,11 @@ class Answer(ClassroomError):
         self.code, self.answer = answer.get("error"), answer
 
 
-def call(root, name, request=None, wait=None):
+def call(root, name, request=None, wait=None, token=True):
     """调用算砚的对外接口。-> 回答；没有做成就抛出 Answer。
 
-    发布可能要几分钟，中途停掉会只做一半，所以 wait 默认不限时。
+    发布可能要几分钟，批量验题可能要几十分钟，中途停掉会只做一半，所以 wait 默认不限时。
+    设了环境变量 AHO_API_TOKEN 时，只能做那枚令牌允许的事。token=False 时不带令牌。
     """
     if not Path(root).is_dir():
         raise ClassroomError(f"没有文件夹 {root}")
@@ -192,7 +199,7 @@ def call(root, name, request=None, wait=None):
     try:
         # 密码在标准输入里传过去，不放进命令参数
         r = subprocess.run(argv, input=json.dumps(request or {}).encode(), capture_output=True, timeout=wait,
-                           creationflags=HIDE, env=environment())
+                           creationflags=HIDE, env=environment(token=token))
     except (OSError, subprocess.TimeoutExpired) as e:
         raise ClassroomError(f"算砚没有正常运行：{type(e).__name__}") from None
     if r.returncode == 2 and not r.stdout.strip():

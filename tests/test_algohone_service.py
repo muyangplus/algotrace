@@ -20,6 +20,12 @@ def api(name, q):
     login, saved = q.pop("login", None), os.environ.get("SAVED")
     with open(os.environ["PANEL_LOG"], "a", encoding="utf-8") as f: f.write(json.dumps([name, q]) + "\n")
     def bad(error, message, **more): return {"ok": False, "error": error, "message": message, **more}
+    token = os.environ.get("AHO_API_TOKEN")
+    if token not in (None, "good"): return bad("token", "访问令牌不正确或已撤销")
+    if token and name == "info": return bad("scope", "令牌只能用于别的文件夹")
+    if name == "pick":
+        full = q["groups"][0]["count"] == 1
+        return {"ok": True, "problems": ["apple"], "groups": []} if full else bad("failed", "还差 1 道", problems=[], groups=[{"missing": 1}])
     links = [{"id": "school", "name": "学校", "oj": "hoj", "base": "https://oj.example.com", "user": "root", "signedIn": bool(saved), "rules": ["oi", "acm"], "places": True},
              {"id": "exam", "name": "机房", "oj": "syncoj", "base": "http://10.0.0.5:8000", "user": "", "signedIn": False, "rules": [], "places": True}]
     if name == "info": return {"ok": True, "operations": ["info", "publish"]}
@@ -58,6 +64,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/?token=t": return self.reply(303, Set_Cookie="aho=t; HttpOnly", Location="/")
         if self.headers["Cookie"] != "aho=t": return self.reply(401)
+        if "AHO_API_TOKEN" in os.environ: return self.reply(500)
         self.reply(200, Content_Security_Policy="default-src 'self'; frame-ancestors " + os.environ.get("AHO_EMBED_ORIGIN", "'none'"))
 server = TCPServer(("127.0.0.1", 0), H); port = server.server_address[1]
 sys.stdout.buffer.write(f"管理面板：http://127.0.0.1:{port}/?token=t\n".encode()); sys.stdout.flush()
@@ -142,6 +149,23 @@ class Service(Base):
         with mock.patch.object(algohone_service, "command", lambda: [sys.executable, "-c", "print('x')"]), \
                 self.assertRaisesRegex(ClassroomError, "看不懂"):
             algohone_service.call(self.root, "info")
+
+    def test_token(self):
+        with mock.patch.dict(os.environ, {"AHO_API_TOKEN": "good"}):
+            self.assertIn("school", self.quiet(algohone_service.sites, self.root))
+            # 问程序有哪些接口时不带令牌，免得把“令牌不能用在这里”当成版本太旧
+            self.assertEqual(algohone_service.operations(), ("info", "publish"))
+            with algohone_service.Service(self.root, origin="http://127.0.0.1:8123") as s:
+                self.assertTrue(s.embeds)
+            self.assertTrue(algohone.pick(self.root, ["1:3-5:贪心", "1::堆"], "补 & 弱")["ok"])
+            self.assertEqual(self.sent("pick"), [{"groups": [{"count": 1, "tags": ["贪心"], "min": 3, "max": 5}, {"count": 1, "tags": ["堆"]}],
+                                                  "repeat": False, "save": "补 & 弱"}])
+            self.assertEqual(algohone.pick(self.root, ["2:4:贪心"])["message"], "还差 1 道")
+        self.assertEqual([algohone.group(f"1:{x}:a") for x in ("3", "4-", "-5")],
+                         [{"count": 1, "tags": ["a"], **x} for x in ({"min": 3, "max": 3}, {"min": 4}, {"max": 5})])
+        for wrong in ("old", ""):       # 空的令牌也算不对，不能当成没有设置
+            with mock.patch.dict(os.environ, {"AHO_API_TOKEN": wrong}), self.assertRaisesRegex(ClassroomError, "访问令牌不正确"):
+                self.quiet(algohone_service.sites, self.root)
 
     def test_embed(self):
         with algohone_service.Service(self.root) as s:
