@@ -40,7 +40,7 @@ python -m algotrace uninstall                      # 移除
 - 安装时仅写入算迹自己的内容。已有来源不明的同名技能或服务，或配置文件无法解析时，全部平台均不修改，并给出需要手动加入的内容。
 - 更新算迹、移动算迹文件夹或更换 Python 后，请重新运行 `install`。
 - 其他支持 MCP 的平台，可以手动登记启动命令 `python <算迹文件夹>/algotrace/start.py mcp --root <存放比赛的文件夹>`，路径须为完整路径。
-- DeepSeek Harness 使用单独的插件格式，暂不支持。使用 DeepSeek 的模型时，请在[讲评方式](review.md#讲评方式)中选择 OpenAI 兼容接口。
+- DeepSeek Harness 使用单独的插件格式，暂不支持。使用 DeepSeek 的模型时，请在[讲评方式](review.md#讲评方式)中选择 API。
 
 ## 工具
 

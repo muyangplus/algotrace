@@ -53,7 +53,7 @@
 | 改好的代码 | 修正版、正确代码 | 在学生原有写法的基础上改正的代码 |
 | 讲评方式 | 引擎、调用方式 | 撰写讲评所用的 Agent 平台或 API |
 | Agent 平台 | 智能体、AI 工具 | Claude Code、Codex、Cursor 等可以调用工具的程序。与算砚相同 |
-| OpenAI 兼容接口 | 中转、第三方 API | 与 OpenAI 的 Chat Completions 格式相同的模型接口 |
+| OpenAI 兼容接口 | 中转、第三方 API | 自定义服务商时使用，与 OpenAI 的 Chat Completions 格式相同的模型接口 |
 | 思考深度 | 强度 | 模型讲评时思考的多少，越深耗时越长 |
 | 验证 | | 在本机重新运行改好的代码。不代表 OJ 判定通过 |
 

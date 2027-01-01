@@ -125,18 +125,24 @@ class Choice(Temp):
         path = self.dir / "private" / "engine.json"
         way = Way(path=path)
         self.assertEqual((way.engine, way.model), ("cli", "opus"))
-        way.change({"engine": "openai", "base": "https://a.example/v1", "model": "m1", "key": "sk-secret"})
+        way.change({"engine": "api", "base": "https://a.example/v1", "model": "m1", "key": "sk-secret"})
         self.assertNotIn("sk-secret", path.read_text("utf-8") + json.dumps(way.show()))
         self.assertEqual((way.key(), way.to()), ("sk-secret", "a.example"))
-        way.change({"engine": "openai", "base": "https://b.example/v1"})
+        way.change({"engine": "api", "base": "https://b.example/v1"})
         self.assertEqual(way.key(), "")     # 换了地址，不把原来的密钥发过去
         again = Way(path=path)
-        self.assertEqual((again.engine, again.base, again.model, again.key()), ("openai", "https://b.example/v1", "m1", ""))
+        self.assertEqual((again.engine, again.base, again.model, again.key()), ("api", "https://b.example/v1", "", ""))
         with mock.patch.dict(os.environ, {"DEEPSEEK_API_KEY": "k1", "ALGOTRACE_MODEL_KEY": "k2"}):
             self.assertEqual(again.key(), "k2")
             again.change({"base": providers.PRESETS["deepseek"]["base"]})
             self.assertEqual((again.key(), again.to()), ("k1", "DeepSeek（api.deepseek.com）"))
-        for bad in ({"engine": "x"}, {"effort": "max"}, {"model": "--yolo"}, {"model": "a b"}, {"base": "http://a.example", "engine": "openai"}):
+            again.change({"base": "https://a.example/v1"})
+            self.assertEqual(again.model, "m1")     # 模型按地址保存
+        again.change({"base": providers.CLAUDE, "key": "k3"})
+        with mock.patch.dict(os.environ), mock.patch("algotrace.claude_api.asker", lambda key: key):
+            os.environ.pop("ANTHROPIC_BASE_URL", None)
+            self.assertEqual((again.ask(), again.model, again.to()), ("k3", "opus", "Anthropic"))
+        for bad in ({"engine": "x"}, {"effort": "max"}, {"model": "--yolo"}, {"model": "a b"}, {"base": "http://a.example", "engine": "api"}):
             with self.assertRaises(ModelError, msg=bad):
                 again.change(bad)
 

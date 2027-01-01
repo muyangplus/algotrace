@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 from .claude_cli import ModelError
 from .engines import EFFORTS, ENGINES, Way
 from .local import LocalHandler
+from .providers import PRESETS
 from .review import ReviewError, check_open, prepare, review, verdict
 
 NAME = re.compile(r"(S\d+)-(\w+)-(\d+)\.(c|cpp)")
@@ -137,8 +138,9 @@ def main(argv):
     ap = argparse.ArgumentParser(prog="algotrace review", description="在浏览器中讲评比赛代码")
     ap.add_argument("folder", help="connect 取得的比赛文件夹，例如 data/oj.example.com-1001")
     ap.add_argument("--engine", choices=tuple(ENGINES), help="讲评使用的平台或接口，默认为上次选择的，首次为 cli（Claude Code）")
-    ap.add_argument("--model", help="模型名称，默认为该平台的默认模型；openai 必须填写")
-    ap.add_argument("--base-url", help="OpenAI 兼容接口的地址，与 --engine openai 同时使用")
+    ap.add_argument("--model", help="模型名称，默认为该平台的默认模型；使用 Claude 以外的 API 时必须填写")
+    ap.add_argument("--provider", choices=tuple(PRESETS), help="API 的服务商，与 --engine api 同时使用，默认为上次选择的，首次为 claude")
+    ap.add_argument("--base-url", help="自定义的 OpenAI 兼容接口地址，与 --engine api 同时使用")
     ap.add_argument("--effort", choices=EFFORTS, help="思考深度，越深耗时越长")
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--only", metavar="文件名", help="不打开网页，仅讲评 code/ 中的指定代码")
@@ -152,7 +154,7 @@ def main(argv):
     except ReviewError as e:
         sys.exit(f"[错误] {e}")
     try:
-        way = Way(args.engine, args.model, args.effort, args.base_url, folder.resolve().parent / "private" / "engine.json")
+        way = Way(args.engine, args.model, args.effort, args.base_url or args.provider and PRESETS[args.provider]["base"], folder.resolve().parent / "private" / "engine.json")
     except ModelError as e:
         sys.exit(f"[错误] {e}")
     studio = Studio(folder, way)

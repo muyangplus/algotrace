@@ -1,4 +1,4 @@
-"""调用 OpenAI 兼容接口：填写接口地址、密钥和模型名称即可使用。仅使用标准库。
+"""各家的模型 API，以及 OpenAI 兼容接口的调用：填写接口地址、密钥和模型名称即可使用。仅使用标准库。
 
 密钥只放在内存里，或由环境变量提供，不写进文件和日志。不跟随重定向，避免密钥和代码被转给别的地址。
 """
@@ -15,6 +15,7 @@ from .claude_cli import ModelError
 LOCAL = ("localhost", "127.0.0.1", "::1")
 # effort 表示接口接受 reasoning_effort。模型名称经常变化，不在这里列出，由使用者从接口返回的清单中选择。
 PRESETS = {
+    "claude": {"label": "Claude", "base": "https://api.anthropic.com", "env": "ANTHROPIC_API_KEY"},      # 接口格式不同，由 claude_api.py 调用
     "deepseek": {"label": "DeepSeek", "base": "https://api.deepseek.com", "env": "DEEPSEEK_API_KEY"},
     "qwen": {"label": "阿里云百炼（通义千问）", "base": "https://dashscope.aliyuncs.com/compatible-mode/v1", "env": "DASHSCOPE_API_KEY"},
     "kimi": {"label": "Kimi", "base": "https://api.moonshot.cn/v1", "env": "MOONSHOT_API_KEY"},
@@ -42,6 +43,9 @@ def address(text):
     if url.scheme == "http" and url.hostname not in LOCAL:
         raise ModelError("接口地址须使用 https，否则密钥和代码以明文传输。仅本机地址可以使用 http。")
     return text
+
+
+CLAUDE = PRESETS["claude"]["base"]
 
 
 def preset_of(base):

@@ -11,11 +11,28 @@ from .claude_cli import ModelError
 MODELS = {"opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6"}
 PRICE = {"claude-opus-5-6": (4, 20), "claude-sonnet-5-6": (2, 10)}      # 每百万 token 的美元价格
 
+MISSING = "使用 Claude 的 API 需要先安装官方库：py -3 -m pip install anthropic"
+
 
 def host():
     """密钥和代码会发给谁；官方接口返回空字符串。"""
     name = urlsplit(os.environ.get("ANTHROPIC_BASE_URL") or "").hostname or ""
     return "" if name in ("", "api.anthropic.com") else name
+
+
+def models(key=""):
+    """该密钥可以使用的模型名称。"""
+    try:
+        import anthropic
+    except ImportError:
+        raise ModelError(MISSING) from None
+    try:
+        with anthropic.Anthropic(api_key=key or None, timeout=20) as client:
+            return [m.id for m in client.models.list(limit=100)]
+    except anthropic.AuthenticationError:
+        raise ModelError("API 密钥不正确或已失效。") from None
+    except (anthropic.APIError, TypeError) as e:
+        raise ModelError(f"无法取得模型清单：{str(e)[:200]}") from None
 
 
 def asker(key=""):
@@ -24,7 +41,7 @@ def asker(key=""):
         try:
             import anthropic
         except ImportError:
-            raise ModelError("使用 API 方式前，请先安装官方库：py -3 -m pip install anthropic") from None
+            raise ModelError(MISSING) from None
         if not (key or os.environ.get("ANTHROPIC_API_KEY")):
             raise ModelError("请填写 API 密钥。")
         name = MODELS.get(model, model)

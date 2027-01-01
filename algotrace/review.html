@@ -60,13 +60,13 @@ body.in h1,.in .sub{display:none}body.in{background:none}.in main{padding:2px 2p
 <div class="cols"><div class="code"><div class="tabs" role="tablist"><button role="tab" id="t0" aria-selected="true">原代码</button><button role="tab" id="t1" aria-selected="false" disabled>改动</button><button role="tab" id="t2" aria-selected="false" disabled>改好的代码</button><span id="lang"></span><span id="sum" role="img" hidden></span><button id="copy" hidden>复制代码</button></div><div class="lines" id="lines" tabindex="0"></div></div>
 <div id="out"></div></div>
 <dialog id="dlg"><form method="dialog"><h2>讲评方式</h2>
-<div class="kinds"><label><input type="radio" name="kind" value="agent">Agent 平台</label><label><input type="radio" name="kind" value="openai">OpenAI 兼容接口</label><label><input type="radio" name="kind" value="api">Claude API</label></div>
+<div class="kinds"><label><input type="radio" name="kind" value="agent">Agent 平台</label><label><input type="radio" name="kind" value="api">API</label></div>
 <small id="about"></small>
 <label data-for="agent">平台<select id="agent"></select></label>
-<label data-for="openai">服务商<select id="preset"></select></label>
-<label data-for="openai">接口地址<input id="base" autocomplete="off" spellcheck="false" placeholder="https://"></label>
-<label data-for="openai api">API 密钥<input type="password" id="key" autocomplete="off"></label>
-<label>模型<span class="with"><input id="model" list="models" autocomplete="off" spellcheck="false"><button type="button" id="fetch" data-for="openai">取得模型清单</button></span><datalist id="models"></datalist></label>
+<label data-for="api">服务商<select id="preset"></select></label>
+<label data-for="api">接口地址<input id="base" autocomplete="off" spellcheck="false" placeholder="https://"></label>
+<label data-for="api">API 密钥<input type="password" id="key" autocomplete="off"></label>
+<label>模型<span class="with"><input id="model" list="models" autocomplete="off" spellcheck="false"><button type="button" id="fetch" data-for="api">取得模型清单</button></span><datalist id="models"></datalist></label>
 <label>思考深度<select id="effort"><option value="low">低，耗时较短</option><option value="medium">中</option><option value="high">高，耗时较长</option></select></label>
 <p class="note" id="to"></p><p class="note" id="bad" role="alert" hidden></p>
 <div class="row"><button type="button" id="no">取消</button><button class="go" id="yes">保存</button></div></form></dialog>
@@ -207,30 +207,30 @@ $('copy').onclick=async()=>{const b=$('copy'),t=tab&&R.fixed?R.fixed:R.code;let 
 $('big').onclick=()=>$('big').setAttribute('aria-pressed',document.body.classList.toggle('big'));
 let S=null;
 const kind=()=>document.querySelector('[name=kind]:checked').value,engine=()=>kind()==='agent'?$('agent').value:kind();
-const ABOUT={agent:'使用本机已登录的平台，消耗该平台的额度。',openai:'按服务商的标准计费。密钥仅保存在内存中，关闭程序后需要重新填写；也可以预先设置环境变量。',api:'按用量计费。密钥仅保存在内存中，关闭程序后需要重新填写；也可以预先设置环境变量 ANTHROPIC_API_KEY。'};
+const ABOUT={agent:'使用本机已登录的平台，消耗该平台的额度。',api:'按服务商的标准计费。密钥仅保存在内存中，关闭程序后需要重新填写；也可以预先设置环境变量。'};
 const hostOf=u=>{try{return new URL(u).hostname}catch{return''}},flat=u=>u.trim().replace(/\/+$/,'');
 function form(reset){const k=kind(),p=S.presets.find(x=>x.base===flat($('base').value)),a=S.agents.find(x=>x.id===$('agent').value),h=hostOf($('base').value);
   document.querySelectorAll('#dlg [data-for]').forEach(x=>x.hidden=!x.dataset.for.split(' ').includes(k));
   $('about').textContent=ABOUT[k];$('preset').value=p?p.id:'';
-  const have=k==='api'?S.key:p?p.key:flat($('base').value)===S.base&&S.custom;
+  const c=p?.id==='claude',have=p?p.key:flat($('base').value)===S.base&&S.key;$('base').readOnly=c;
   $('key').placeholder=have?'已填写，留空则不修改':p?.local?'本机服务通常不需要':p?.env?'未填写，也可设置环境变量 '+p.env:'未填写';
-  $('model').placeholder=k==='openai'?'请填写或选择模型名称':k==='api'?'opus':'留空则使用平台的默认模型';
-  if(reset)$('model').value=S.models[engine()]||'';
-  const to=k==='agent'?a.to:k==='api'?S.host||'Anthropic':p?.local||['localhost','127.0.0.1'].includes(h)?'':p?p.label+'（'+h+'）':h||'所填写的地址';
+  $('model').placeholder=k==='api'?(c?'默认为 opus':'请填写或选择模型名称'):'留空则使用平台的默认模型';
+  if(reset)$('model').value=S.models[k==='api'?flat($('base').value):engine()]||'';
+  const to=k==='agent'?a.to:c?S.host||'Anthropic':p?.local||['localhost','127.0.0.1'].includes(h)?'':p?p.label+'（'+h+'）':h||'所填写的地址';
   $('to').textContent=(k==='agent'&&!a.ready?'未检测到该平台，请先安装并登录。':'')+(to?'讲评时，题面和去除身份信息后的代码将发送给'+(/^[\w(]/.test(to)?' ':'')+to+'。学生姓名不发送。':'使用本机的模型服务，题面和代码不发送到其他计算机。')}
 const wrong=m=>{$('bad').hidden=!m;$('bad').textContent=m||''};
 document.querySelectorAll('[name=kind]').forEach(x=>x.onchange=()=>{$('key').value='';$('models').replaceChildren();form(true)});
 $('agent').onchange=()=>form(true);
-$('preset').onchange=()=>{const p=S.presets.find(x=>x.id===$('preset').value);$('base').value=p?p.base:'';$('key').value='';$('model').value='';$('models').replaceChildren();form();if(!p)$('base').focus()};
+$('preset').onchange=()=>{const p=S.presets.find(x=>x.id===$('preset').value);$('base').value=p?p.base:'';$('key').value='';$('models').replaceChildren();form(true);if(!p)$('base').focus()};
 $('base').oninput=()=>form();
 $('fetch').onclick=async()=>{wrong();$('fetch').disabled=true;const r=await api('/api/models',{base:$('base').value,key:$('key').value});$('fetch').disabled=false;if(!r.ok)return wrong(await r.text());
   const m=(await r.json()).models;$('models').replaceChildren(...m.map(x=>{const o=el('option');o.value=x;return o}));$('fetch').textContent='已取得 '+m.length+' 个模型';$('model').focus()};
 $('set').onclick=async()=>{const r=await api('/api/engine');if(!r.ok)return fail(await r.text());S=await r.json();wrong();$('key').value='';$('fetch').textContent='取得模型清单';
-  fill($('agent'),S.agents.map(a=>[a.id,a.label+(a.ready?'':'（未检测到）')]));fill($('preset'),[...S.presets.map(p=>[p.id,p.label]),['','自行填写']]);
+  fill($('agent'),S.agents.map(a=>[a.id,a.label+(a.ready?'':'（未检测到）')]));fill($('preset'),[...S.presets.map(p=>[p.id,p.label]),['','自定义（OpenAI 兼容）']]);
   const own=S.agents.some(a=>a.id===S.engine);document.querySelector(`[name=kind][value=${own?'agent':S.engine}]`).checked=true;if(own)$('agent').value=S.engine;
   $('base').value=S.base;$('effort').value=S.effort;form(true);$('dlg').showModal()};
 $('no').onclick=()=>$('dlg').close();
-$('yes').onclick=async e=>{e.preventDefault();const k=kind(),b={engine:engine(),model:$('model').value,effort:$('effort').value};if(k!=='agent')b.key=$('key').value;if(k==='openai'){b.base=$('base').value;if(!b.model.trim())return wrong('请填写模型名称')}
+$('yes').onclick=async e=>{e.preventDefault();const k=kind(),b={engine:engine(),model:$('model').value,effort:$('effort').value};if(k==='api'){b.key=$('key').value;b.base=$('base').value;if(!b.model.trim()&&$('preset').value!=='claude')return wrong('请填写模型名称')}
   const r=await api('/api/engine',b);if(!r.ok)return wrong(await r.text());$('dlg').close()};
 $('dlg').onclose=()=>$('key').value='';
 list().then(open_).catch(e=>fail(e.message));

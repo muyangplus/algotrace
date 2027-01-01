@@ -41,8 +41,9 @@ python -m algotrace review data/oj.example.com-1001
 | `--prepare` | 不打开网页，仅为全部题目备题 |
 | `--only <文件名>` | 不打开网页，仅讲评 `code/` 中的指定代码 |
 | `--engine <名称>` | [讲评方式](#讲评方式)，默认为上次的选择，首次为 `cli` |
-| `--model <名称>` | 使用的模型。Claude 默认 `opus`，其他平台默认为平台自身的设置，`openai` 必须填写 |
-| `--base-url <地址>` | OpenAI 兼容接口的地址，与 `--engine openai` 同时使用 |
+| `--model <名称>` | 使用的模型。Claude 默认 `opus`，其他平台默认为平台自身的设置，使用 Claude 以外的 API 时必须填写 |
+| `--provider <名称>` | API 的服务商，与 `--engine api` 同时使用，首次默认为 `claude`。名称见 [API](#api) |
+| `--base-url <地址>` | 自定义的接口地址，与 `--engine api` 同时使用 |
 | `--effort low`、`medium` 或 `high` | 思考深度，越深耗时越长，默认 `medium` |
 | `--port <端口>` | 网页的端口，默认自动选择 |
 
@@ -80,30 +81,31 @@ python -m algotrace review data/oj.example.com-1001 --prepare
 |---|---|---|---|
 | [Claude Code](https://code.claude.com/docs)，默认 | `cli` | 使用本人的额度 | 安装并登录 |
 | OpenAI Codex、Gemini CLI、Cursor、GitHub Copilot、OpenCode | `codex`、`gemini`、`cursor`、`copilot`、`opencode` | 使用本人在该平台的额度 | 安装命令行版本并登录 |
-| OpenAI 兼容接口 | `openai` | 按服务商的标准计费 | 填写接口地址、密钥和模型名称 |
-| Claude API | `api` | 按用量计费 | `pip install anthropic`，填写密钥 |
+| API | `api` | 按服务商的标准计费 | 选择服务商，填写密钥和模型名称 |
 
 也可以在以上平台中直接要求讲评，见[在 Agent 平台中使用算迹](agents.md)。
 
-### OpenAI 兼容接口
+### API
 
-设置中列有 DeepSeek、阿里云百炼、Kimi、智谱 GLM、硅基流动、OpenAI、Google Gemini、OpenRouter 和本机 Ollama，选择后自动填写接口地址。其他兼容 Chat Completions 的服务可以自行填写地址。「取得模型清单」列出该密钥可以使用的模型，服务商不提供清单时请手动填写。
+选择服务商后自动填写接口地址。「取得模型清单」列出该密钥可以使用的模型，服务商不提供清单时请手动填写。
 
-- 在页面中填写的密钥仅保存在内存中，关闭程序后需要重新填写。也可以预先设置环境变量：
+| 服务商 | `--provider` | 环境变量 |
+|---|---|---|
+| Claude | `claude` | `ANTHROPIC_API_KEY` |
+| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` |
+| 阿里云百炼（通义千问） | `qwen` | `DASHSCOPE_API_KEY` |
+| Kimi | `kimi` | `MOONSHOT_API_KEY` |
+| 智谱 GLM | `glm` | `ZAI_API_KEY` |
+| 硅基流动 | `siliconflow` | `SILICONFLOW_API_KEY` |
+| OpenAI | `openai` | `OPENAI_API_KEY` |
+| Google Gemini | `gemini` | `GEMINI_API_KEY` |
+| OpenRouter | `openrouter` | `OPENROUTER_API_KEY` |
+| 本机 Ollama | `ollama` | 不需要 |
+| 自定义 | 使用 `--base-url` | `ALGOTRACE_MODEL_KEY` |
 
-  | 服务商 | 环境变量 |
-  |---|---|
-  | DeepSeek | `DEEPSEEK_API_KEY` |
-  | 阿里云百炼 | `DASHSCOPE_API_KEY` |
-  | Kimi | `MOONSHOT_API_KEY` |
-  | 智谱 GLM | `ZAI_API_KEY` |
-  | 硅基流动 | `SILICONFLOW_API_KEY` |
-  | OpenAI | `OPENAI_API_KEY` |
-  | Google Gemini | `GEMINI_API_KEY` |
-  | OpenRouter | `OPENROUTER_API_KEY` |
-  | 自行填写的地址 | `ALGOTRACE_MODEL_KEY` |
-  | Claude API | `ANTHROPIC_API_KEY` |
-
+- “自定义”用于其他兼容 OpenAI Chat Completions 格式的服务。
+- 使用 Claude 前，请先运行 `pip install anthropic` 安装官方库。其他服务商无需安装。
+- 在页面中填写的密钥仅保存在内存中，关闭程序后需要重新填写。也可以预先设置上表中的环境变量。
 - 密钥与接口地址对应，更换地址后需要重新填写。
 - 接口地址须使用 `https`，仅本机地址可以使用 `http`。
 - 讲评格式较长，且要求准确推演代码，能力较弱的模型可能无法按格式输出，或改好的代码未通过验证。
@@ -116,7 +118,7 @@ python -m algotrace review data/oj.example.com-1001 --prepare
 
 ### 验证情况
 
-Claude Code 已在 Windows 上实际使用。其他平台依据官方文档编写，仅用模拟命令测试；OpenAI 兼容接口和 Claude API 仅用模拟服务测试，尚未使用真实密钥。
+Claude Code 已在 Windows 上实际使用。其他平台依据官方文档编写，仅用模拟命令测试；API 仅用模拟服务测试，尚未使用真实密钥。
 
 ## 在本机运行代码的限制
 
