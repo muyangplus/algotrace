@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import hoj
+from . import classroom, hoj
 from .anonymize import clean, extension
 from .hoj_client import HojClient, HojError, parse_url
 from .hydro_export import ExportError
@@ -44,27 +44,56 @@ def statement(p):
     return "\n\n".join(parts) + "\n"
 
 
-def sync(client, cid, folder, page, say=print):
-    """取一遍数据写进 folder。学生一律用 S1、S2……；姓名对照只写在 private/ 里。"""
+def numbering(people, root, site):
+    """给新学生编号：在别的比赛里有编号的沿用，所以同一站点的各场比赛编号相同。"""
+    every = classroom.register(root) if root else None
+
+    def add(uid):
+        if uid not in people:
+            used = {p["id"] for p in people.values()}
+            want = every.id((site, str(uid))) if every else None
+            n = len(people) + 1
+            while want is None or want in used:
+                want, n = f"S{n}", n + 1
+            people[uid] = {"id": want}
+        return people[uid]
+    return add, every
+
+
+def sync(client, cid, folder, page, say=print, root=None):
+    """取一遍数据写进 folder。学生一律用 S1、S2……；姓名对照只写在 private/ 里。
+
+    root 是存放多场比赛的文件夹，给出时编号与其他比赛一致。
+    """
     raw = client.contest(cid)
     private = folder / "private"
     people = load(private / "names.json")
+    add, every = numbering(people, root, classroom.site(folder))
     for s in raw["submissions"]:
-        people.setdefault(s["uid"], {"id": f"S{len(people) + 1}"})
+        add(s["uid"])
     names = {(raw["contest"] or {}).get("author")}
     for r in raw["rank"]:
-        people.setdefault(r["uid"], {"id": f"S{len(people) + 1}"}).update(
+        add(r["uid"]).update(
             username=r.get("username"), realname=r.get("realname"))
         names.update(r.get(k) for k in ("username", "realname", "nickname"))
     names.update(s.get("username") for s in raw["submissions"])
     dump(private / "names.json", people)
+    if every:
+        every.save()
 
-    texts = {}
+    # 比赛结束前 HOJ 不给标签，所以结束后再取一次
+    texts, tags = {}, load(folder / "problems" / "tags.json")
+    ended = hoj.moment(raw["contest"]["endTime"]) <= time.time()
     for p in raw["problems"]:
         label = re.sub(r"\W", "_", p["displayId"])
         path = folder / "problems" / f"{label}.md"
-        if not path.exists():
-            dump(path, statement(client.problem(cid, p["displayId"])))
+        old = tags.get(label)
+        if not path.exists() or not old or ended and not old["final"]:
+            detail = client.problem(cid, p["displayId"])
+            if not path.exists():
+                dump(path, statement(detail))
+            tags[label] = {"tags": detail.get("tags") or [], "final": ended}
+            dump(folder / "problems" / "tags.json", tags)
         texts[p["displayId"]] = path.read_text("utf-8")
 
     ranked = {r["uid"] for r in raw["rank"]}
@@ -178,7 +207,7 @@ def main(argv, page):
         say(f"已登录。数据存放在 {folder.resolve()}")
         while True:
             try:
-                sync(client, cid, folder, page, say)
+                sync(client, cid, folder, page, say, Path(args.out))
             except HojError as e:
                 say(f"[错误] {e}")
                 if args.once:

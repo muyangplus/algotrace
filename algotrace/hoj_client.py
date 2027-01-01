@@ -125,7 +125,8 @@ class HojClient:
 
     def problem(self, cid, label):
         data = self._call("GET", "get-contest-problem-details", {"cid": cid, "displayId": label, "containsEnd": "false"})
-        return (data or {}).get("problem") or {}
+        tags = [t.get("name") for t in (data or {}).get("tags") or [] if isinstance(t, dict) and t.get("name")]
+        return {**((data or {}).get("problem") or {}), "tags": tags}
 
     def code(self, submit_id):
         """一份代码；账号没有权限时是 None。"""
