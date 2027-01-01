@@ -46,6 +46,7 @@ dialog{border:1px solid var(--line2);border-radius:14px;background:var(--card);c
 dialog label{display:block;margin:12px 0}dialog input[type=radio]{min-height:0;margin-right:8px}dialog input[type=password]{width:100%;margin-top:6px}dialog small{display:block;color:var(--ink2);font-size:13px;margin-left:24px}
 .row{display:flex;gap:8px;justify-content:end;margin-top:16px}
 body.big{font-size:21px}.big .lead{font-size:27px}.big .lines{font-size:19px}.big h2{font-size:22px}.big pre{font-size:19px}.big .io span,.big th{font-size:17px}
+body.in h1,.in .sub{display:none}body.in{background:none}.in main{padding:2px 2px 24px}.in .bar{margin-top:0}
 @media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}.code{position:static;max-height:60vh}.io{grid-template-columns:1fr}}
 </style></head><body><main>
 <h1 id="title">代码讲评</h1><p class="sub" id="meta"></p>
@@ -62,10 +63,12 @@ body.big{font-size:21px}.big .lead{font-size:27px}.big .lines{font-size:19px}.bi
 <div class="row"><button value="no" formnovalidate>取消</button><button class="go" value="yes">保存</button></div></form></dialog>
 </main>
 <script>{
-const DEMO=/*DEMO*/null,TOKEN="/*TOKEN*/";
+const DEMO=/*DEMO*/null,TOKEN="/*TOKEN*/",BASE="/*BASE*/";
 const $=i=>document.getElementById(i);
 const el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
-const api=(p,b)=>DEMO?DEMO(p,b):fetch(p,{method:b?'POST':'GET',headers:{'X-Token':TOKEN,...(b&&{'Content-Type':'application/json'})},body:b&&JSON.stringify(b)});
+const api=(p,b)=>DEMO?DEMO(p,b):fetch(BASE+p,{method:b?'POST':'GET',headers:{'X-Token':TOKEN,...(b&&{'Content-Type':'application/json'})},body:b&&JSON.stringify(b)});
+// 平台打开时在地址里写明题号和学生
+const want=location.hash.slice(1).split(',').map(decodeURIComponent);if(BASE)document.body.classList.add('in');
 let L={problems:[],items:[]},R=null,tab=0,busy=false,last='',clock0=0,took={};
 // ── 很小的 Markdown：标题以外的段落、列表、表格、代码块、加粗、行内代码 ──
 function inline(p,s){s.split(/(`[^`]+`|\*\*.+?\*\*)/).forEach(x=>{if(x[0]==='`'&&x.length>2)p.append(el('code',x.slice(1,-1)));else if(x.startsWith('**')&&x.length>4){const b=el('strong');inline(b,x.slice(2,-2));p.append(b)}else p.append(x)});return p}
@@ -120,8 +123,8 @@ function picks(keep){const p=$('prob').value,who=[...new Set(L.items.filter(x=>x
 function subs(keep){const x=L.items.filter(i=>i.problem===$('prob').value&&i.who===$('who').value).reverse();
   fill($('sub'),x.map((i,n)=>[i.name,'第 '+i.no+' 次　'+(i.score==null?'未评测':i.score+' 分')+(n?'':'（最后一次）')+(i.done?'　已讲评':'')]),keep)}
 async function open_(){const n=$('sub').value;fail();R=null;tab=0;$('go').disabled=!n||busy;if(!n)return show();
-  const r=await api('/api/get?name='+encodeURIComponent(n));if(!r.ok)return fail(await r.text());const v=await r.json();if($('sub').value!==n)return;R=v;$('lang').textContent=n;$('go').textContent=R.text?'重新讲评':'开始讲评';show()}
-async function list(keep){const r=await api('/api/list');if(!r.ok)return fail('读取失败，请看命令行窗口');const t=await r.text();if(keep&&t===last)return;last=t;L=JSON.parse(t);$('title').textContent=L.title+'　代码讲评';$('meta').textContent=L.note;fill($('prob'),L.problems.map(p=>[p.id,p.id+'　'+p.title]),keep);picks(keep)}
+  const r=await api('/api/get?name='+encodeURIComponent(n));if(!r.ok)return fail(await r.text());const v=await r.json();if($('sub').value!==n)return;R=v;$('lang').textContent=BASE?$('who').value+'，'+$('prob').value+' 题':n;$('go').textContent=R.text?'重新讲评':'开始讲评';show()}
+async function list(keep){const r=await api('/api/list');if(!r.ok)return fail('读取失败，请看命令行窗口');const t=await r.text();if(keep&&t===last)return;last=t;L=JSON.parse(t);$('title').textContent=L.title+'　代码讲评';$('meta').textContent=L.note;fill($('prob'),L.problems.map(p=>[p.id,p.id+'　'+p.title]),keep);if(!keep&&L.problems.some(p=>p.id===want[0]))$('prob').value=want[0];picks(keep);if(!keep&&L.items.some(i=>i.problem===$('prob').value&&i.who===want[1])){$('who').value=want[1];subs()}}
 async function go(){if(busy)return;const name=$('sub').value;busy=true;took={};clock0=Date.now();fail();tab=0;R={code:R.code,text:''};
   for(const i of['go','prob','who','sub'])$(i).disabled=true;show();const tick=setInterval(steps,1000);
   try{const r=await api('/api/review',{name});if(!r.ok)throw Error(await r.text());
