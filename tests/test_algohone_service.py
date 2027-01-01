@@ -134,13 +134,13 @@ class Service(Base):
             return plugins.status([entry])[0]
         self.assertTrue(one("0.8.0")["ready"])
         self.assertTrue(one("0.10.0-beta.1")["ready"])
-        self.assertIn("npm install", one(None)["help"])
+        self.assertIn("plugins install algohone", one(None)["help"])
         self.assertIn("现在是 0.7.9", one("0.7.9")["help"])
         self.assertFalse(plugins.status([p for p in plugins.CATALOG if p["id"] == "algogauge"])[0]["ready"])
 
     def test_output_through_pipe(self):
         """Windows 的管道默认不是 UTF-8，中文也要能写出来。"""
         r = subprocess.run([sys.executable, "-m", "algotrace", "plugins", "--json"], capture_output=True,
-                           env={**os.environ, "PYTHONIOENCODING": "cp1252", "AHO_HOME": str(self.root), "PATH": ""})
+                           env={**os.environ, "PYTHONIOENCODING": "cp1252", "AHO_HOME": str(self.root), "ALGOTRACE_HOME": str(self.root), "PATH": ""})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout.decode("utf-8"))[2]["name"], "算砚 AlgoHone")

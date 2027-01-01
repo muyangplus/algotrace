@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import algohone_service, classroom, stats
-from .algohone_service import HIDE, command, home
+from .algohone_service import HIDE, command, environment, home
 from .classroom import ClassroomError, Topics, fold, safe
 
 SOURCE = "算砚"
@@ -142,7 +142,7 @@ def pick(problems_root, groups, title=None, repeat=False, run=subprocess.run):
     argv = [*command(), "pick", *groups, "--root", str(problems_root.resolve()), "--json"]
     argv += (["--save", title] if title else []) + (["--repeat"] if repeat else [])
     try:
-        r = run(argv, capture_output=True, timeout=120, creationflags=HIDE)
+        r = run(argv, capture_output=True, timeout=120, env=environment(), creationflags=HIDE)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise ClassroomError(f"算砚没有正常运行：{e}") from None
     try:

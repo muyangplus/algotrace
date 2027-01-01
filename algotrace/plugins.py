@@ -1,12 +1,14 @@
-"""python -m algotrace plugins：算迹能配合哪些程序和站点，各能做什么，装了没有。
+"""python -m algotrace plugins [install|uninstall algohone]：算迹能配合哪些程序和站点，各能做什么，装了没有。
 
 清单是固定的，不从外面加载代码。缺少一个程序，只是少了它的功能，其他功能照常使用。
 界面按 --json 的结果决定显示哪些按钮：ready 为 false 时显示 help，不显示 can 里的功能；always 里的不受影响。
 """
 import argparse
 import json
+import sys
 
-from . import algohone_service
+from . import algohone_install, algohone_service
+from .classroom import ClassroomError
 
 # page：插件有自己的页面，可以嵌进算迹。打开的方法见 algohone_service.Service 的 origin、embeds 和 url
 CATALOG = (
@@ -14,7 +16,7 @@ CATALOG = (
     {"id": "hydro", "name": "Hydro", "can": {"import": "导入下载的比赛文件"}},
     {"id": "algohone", "name": "算砚 AlgoHone", "page": "出题、验题、造数据", "probe": algohone_service.version, "since": (0, 8, 0),
      "always": {"link": "使用题目资料"}, "can": {"pick": "按弱点组卷", "publish": "发布题目", "contest": "创建比赛"},
-     "help": "安装 Node.js 20 或更高版本，再运行 " + algohone_service.INSTALL},
+     "install": algohone_install, "help": "可以由算迹安装：" + algohone_service.INSTALL},
     {"id": "algogauge", "name": "算衡 AlgoGauge（原 SyncOJ）", "can": {"exam": "取得模拟考的成绩和代码"}, "ready": False,
      "help": "算迹还没有接上算衡"},
 )
@@ -34,14 +36,40 @@ def status(catalog=CATALOG):
             if version and not ready:
                 hint = f"现在是 {version}，需要 {'.'.join(map(str, p['since']))} 或更高版本，请更新：{algohone_service.INSTALL}"
         out.append({"id": p["id"], "name": p["name"], "ready": ready, "version": version, "can": p["can"],
-                    "always": p.get("always", {}), "page": p.get("page"), "help": "" if ready else hint})
+                    "always": p.get("always", {}), "page": p.get("page"),
+                    # 能不能由算迹安装，以及算迹装的版本；是教师自己装的时为 None
+                    "installable": "install" in p, "own": (p["install"].current() or {}).get("version") if "install" in p else None,
+                    "help": "" if ready else hint})
     return out
+
+
+def change(action):
+    where = algohone_install.base()
+    if action == "uninstall":
+        print("已卸载算迹安装的算砚。题目、站点连接和比赛计划都还在。" if algohone_install.uninstall()
+              else "算迹没有安装过算砚。自己用 npm 装的请用 npm 卸载。")
+        return
+    node = "" if algohone_install.system_node() else "，以及它需要的 Node.js（约 40 到 60 MB）"
+    print(f"将从 npm 下载算砚（约 3 MB）{node}，装在 {where}，不改动这台电脑的其他设置。")
+    if algohone_service.confirmed("现在安装吗？"):
+        algohone_install.install()
+    else:
+        print("已取消。")
 
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="algotrace plugins", description="查看算迹能配合哪些程序和站点")
     ap.add_argument("--json", action="store_true", help="给程序读的结果")
+    ap.add_argument("action", nargs="?", choices=("install", "uninstall"), help="install 安装或更新，uninstall 卸载")
+    ap.add_argument("name", nargs="?", choices=("algohone",), help="算砚是 algohone")
     args = ap.parse_args(argv)
+    if args.action:
+        if not args.name:
+            ap.error("请写明是哪一个，例如 plugins install algohone")
+        try:
+            return change(args.action)
+        except ClassroomError as e:
+            sys.exit(f"[错误] {e}")
     found = status()
     if args.json:
         print(json.dumps(found, ensure_ascii=False, indent=1))
