@@ -187,9 +187,9 @@ class Connect(unittest.TestCase):
 
 class Url(unittest.TestCase):
     def test_parse(self):
-        self.assertEqual(parse_url("https://a.cn/contest/1537/rank"), ("https://a.cn", 1537))
+        self.assertEqual(parse_url("https://a.cn/contest/7/rank"), ("https://a.cn", 7))
         self.assertEqual(parse_url("http://a.cn:8080/oj/contest/3"), ("http://a.cn:8080/oj", 3))
-        for bad in ("https://a.cn/problem/1", "https://a.cn@b.cn/contest/1", "1537"):
+        for bad in ("https://a.cn/problem/1", "https://a.cn@b.cn/contest/1", "7"):
             with self.assertRaises(HojError):
                 parse_url(bad)
 
