@@ -92,7 +92,7 @@ function pick(s){
   $('total').textContent=s.total;$('charts').replaceChildren();$('rows').replaceChildren();redraw=[];
   for(const p of D.problems){
     const rec=s.problems[p.pid],box=el('section'),head=el('div',null,'head');
-    head.append(el('h2',`${p.label}  ${p.title}`),el('span',rec?rec.submissions.length+' 次提交':'','sub'),el('b',rec?`${rec.score} / ${p.full}`:`— / ${p.full}`));box.append(head);$('charts').append(box);
+    head.append(el('h2',`${p.label}  ${p.title}`),el('span',rec?rec.submissions.length+' 次提交':'','sub'),el('b',rec?`${rec.score??"未评测"} / ${p.full}`:`— / ${p.full}`));box.append(head);$('charts').append(box);
     if(!rec){box.append(el('div','没有提交','none'));continue}
     const svg=document.createElementNS(NS,'svg');svg.setAttribute('role','img');svg.setAttribute('tabindex',0);svg.setAttribute('aria-label',`${p.title}，${rec.submissions.length} 次提交，成绩 ${rec.score}`);box.append(svg);
     redraw.push(()=>draw(box,svg,p,rec));

@@ -4,7 +4,7 @@
 
 | 想做的 | 文档 |
 |---|---|
-| 从 HOJ 或 Hydro 取得一场比赛 | [取得比赛数据](getting-data.md) |
+| 从 HOJ、Hydro 或算衡取得一场比赛 | [取得比赛数据](getting-data.md) |
 | 看懂学生的得分变化 | [时段分数图](timeline.md) |
 | 讲评学生代码 | [代码讲评](review.md) |
 | 看多场比赛的成绩变化和弱点 | [成绩跟踪和弱点分析](tracking.md) |
