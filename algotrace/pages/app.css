@@ -116,3 +116,6 @@ h3.sub{font-size:16.5px;margin-top:14px;padding-top:14px;border-top:1px solid va
 .hb h3 a{color:var(--text)}
 #desk{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}#desk[hidden]{display:none}#desk iframe{flex:1;width:100%;border:0;min-height:0}
 .dk{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line)}.dk .x{margin-left:auto}.dk .chip{background:var(--card);color:var(--text);font:inherit;cursor:pointer}
+.wk{margin-top:10px}.wk .rows{margin-top:4px}.wk form label{font-size:14px}input[type=password],input[type=datetime-local]{font:inherit;min-height:38px;padding:0 10px;border:1px solid var(--line2);border-radius:9px;background:var(--card);color:var(--text)}.next .q{justify-content:flex-end}
+.pq{display:inline-block;margin:2px 16px 2px 0;white-space:nowrap}
+[data-kit]>*{margin:0 0 16px}[data-kit]>:last-child{margin-bottom:0}

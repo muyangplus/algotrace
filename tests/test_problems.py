@@ -28,7 +28,7 @@ class Problems(Server):
         Panel.made = []
         self.ready = False
         row = lambda: [{"id": "algohone", "ready": self.ready, "version": "0.9.0" if self.ready else None,
-                        "installable": True, "own": None, "help": ""}]
+                        "installable": True, "own": None, "help": "", "can": {}}]
         self.status = self.patch(problems.plugins, "status", side_effect=row)
         self.installer = self.patch(problems.algohone_install, "install", side_effect=self.put)
         self.patch(problems.algohone_service, "Service", Panel)

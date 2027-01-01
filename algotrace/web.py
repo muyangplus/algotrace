@@ -19,14 +19,14 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from . import classroom, plans, problems, routes
+from . import classroom, plans, problems, publish, routes
 from .classroom import ClassroomError
 from .local import POLICY
 from .studio import ReviewHandler, Studio, Way
 
 REVIEW_POLICY = POLICY.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
 PAGES = Path(__file__).with_name("pages")
-FILES = {"/": ("app.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
+FILES = {"/": ("app.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/works.js": ("works.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
 
 
 class Web:
@@ -40,12 +40,15 @@ class Web:
         self.desk = problems.Desk(self.root, lambda: f"http://127.0.0.1:{self.port}")
         routes.register(self)
         problems.routes(self)
+        self.works = publish.Works(self)
+        publish.routes(self)
 
-    def route(self, method, path):
+    def route(self, method, path, lock=True):
         def add(f):
             if (method, path) in self.routes:
                 raise ValueError(f"{method} {path} 已经有了")
             self.routes[method, path] = f
+            f.free = not lock
             return f
         return add
 
@@ -72,8 +75,11 @@ class Web:
                 if not f:
                     return self.send("没有这个接口", "text/plain", 404)
                 try:
-                    with web.lock:
+                    if f.free:
                         result = f(value)
+                    else:
+                        with web.lock:
+                            result = f(value)
                 except ClassroomError as e:
                     return self.send({"error": str(e)}, status=400)
                 self.send(result)
