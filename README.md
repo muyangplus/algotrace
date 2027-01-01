@@ -1,4 +1,14 @@
-# 算迹 AlgoTrace
+<p align="center"><img src="docs/images/icon.svg" alt="算迹图标" width="72"></p>
+
+<h1 align="center">算迹 AlgoTrace</h1>
+
+<p align="center">
+  <a href="https://github.com/muyangplus/algotrace/actions/workflows/ci.yml"><img src="https://github.com/muyangplus/algotrace/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/muyangplus/algotrace" alt="License"></a>
+  <a href="docs/installation.md"><img src="https://img.shields.io/badge/python-%3E%3D3.9-blue" alt="Python"></a>
+  <a href="https://github.com/muyangplus/algotrace/commits/main"><img src="https://img.shields.io/github/last-commit/muyangplus/algotrace/main" alt="Last Commit"></a>
+  <a href="https://github.com/muyangplus/algotrace/stargazers"><img src="https://img.shields.io/github/stars/muyangplus/algotrace" alt="GitHub Stars"></a>
+</p>
 
 算迹 AlgoTrace，信息学竞赛的全流程跟踪教学平台：从每场比赛的成绩和提交出发，讲评代码，跟踪每名学生的成绩变化，分析他的弱点，帮助教师决定下一步教什么、练什么。
 
@@ -19,7 +29,14 @@
 
 ## 快速开始
 
-需要 Python 3.9 或更高版本，没有必须安装的第三方依赖。以下命令在仓库根目录运行。
+需要 Python 3.9 或更高版本，没有必须安装的第三方依赖。先取得程序，以下命令都在 `algotrace` 文件夹里运行：
+
+```bash
+git clone https://github.com/muyangplus/algotrace.git
+cd algotrace
+```
+
+更新和备份见[安装与更新](docs/installation.md)。
 
 **1. 取得一场 HOJ 比赛**，按提示输入用户名和密码：
 
@@ -47,6 +64,7 @@ python -m algotrace web
 
 | 文档 | 内容 |
 |---|---|
+| [安装与更新](docs/installation.md) | 取得程序、更新、数据在哪里、备份和卸载 |
 | [取得比赛数据](docs/getting-data.md) | 登录 HOJ、Hydro 导出文件、用令牌从算衡取得、需要的权限、文件位置、怎样去掉身份信息 |
 | [时段分数图](docs/timeline.md) | 怎样看图、怎样与榜单核对、支持的赛制与限制 |
 | [代码讲评](docs/review.md) | 备题、讲评、标程和测试数据、调用 Claude 的两种方式、运行代码的限制 |
@@ -59,7 +77,9 @@ python -m algotrace web
 | [与算砚联动](docs/algohone.md) | 安装算砚，使用它的知识点、难度和标程，请它按弱点组卷、发布题目和创建比赛 |
 | [给其他程序调用](docs/api.md) | 签发令牌、限定权限，其他程序怎样读取数据和调用功能 |
 | [术语表](docs/glossary.md) | 界面、文档和命令输出中统一使用的名称 |
-| [参与开发](docs/contributing.md) | 测试、模拟数据、文档放在哪里和怎样写 |
+| [参与开发](docs/contributing.md) | 测试、模拟数据、提交改动、文档放在哪里和怎样写 |
+| [发版流程](docs/releasing.md) | 版本号规则，怎样写更新日志，怎样发布一个版本 |
+| [更新日志](CHANGELOG.md) | 每个版本多了什么、变了什么、升级要注意什么 |
 
 ## 验证情况
 
@@ -103,6 +123,10 @@ python -m algotrace web
 - **统一入口**：在网页里组卷、发布题目、创建比赛和取得模拟考成绩，不再需要命令行。
 - **组队比赛**：按三人队伍估计离目标赛事多远。
 - **算砚的错误解法**：读取题目的错误解法，作为讲评的依据。
+
+## 反馈
+
+遇到问题或有建议时，请[新建 issue](https://github.com/muyangplus/algotrace/issues/new/choose)。issue 是公开的，不要写出学生信息、密码和站点地址。怎样提交改动见[参与开发](docs/contributing.md)。
 
 ## 许可证
 
