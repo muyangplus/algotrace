@@ -78,7 +78,7 @@ class Fake(BaseHTTPRequestHandler):
         if path == "/api/get-contest-problem":
             return self.answer([{"displayId": "A", "displayTitle": "甲题"}])
         if path == "/api/get-contest-problem-details":
-            return self.answer({"tags": [{"name": "贪心"}], "problem": {"title": "甲题", "description": "输出 YES", "timeLimit": 1000, "memoryLimit": 256}})
+            return self.answer({"tags": [{"name": "贪心"}], "problem": {"problemId": "P1001", "title": "甲题", "description": "输出 YES", "timeLimit": 1000, "memoryLimit": 256}})
         if path == "/api/get-submission-detail":
             if Fake.broken.get(int(q["submitId"])):
                 Fake.broken[int(q["submitId"])] -= 1
@@ -134,7 +134,7 @@ class Connect(unittest.TestCase):
         people = json.loads((root / "oj-8/private/names.json").read_text("utf-8"))
         self.assertEqual({u: p["id"] for u, p in people.items()}, {"u2": "S2", "u3": "S3", "u1": "S1"})
         tags = json.loads((root / "oj-8/problems/tags.json").read_text("utf-8"))
-        self.assertEqual(tags, {"A": {"tags": ["贪心"], "final": True}})
+        self.assertEqual(tags, {"A": {"tags": ["贪心"], "final": True, "problemId": "P1001"}})
 
     def test_failures(self):
         client = HojClient(self.base)
