@@ -115,7 +115,7 @@ class Install(Base):
         with mock.patch("builtins.input", lambda _: "y"):
             self.quiet(plugins.main, ["install", "algohone"])
         entry = next(p for p in plugins.CATALOG if p["id"] == "algohone")
-        found = plugins.status([{**entry, "probe": lambda: "0.8.0"}])[0]
+        found = plugins.status([{**entry, "probe": lambda: "0.10.0"}])[0]
         self.assertEqual((found["installable"], found["own"], found["ready"]), (True, "0.8.0", True))
         self.assertIn("都还在", self.quiet(plugins.main, ["uninstall", "algohone"]))
 

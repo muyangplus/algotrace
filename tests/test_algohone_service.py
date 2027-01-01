@@ -10,41 +10,54 @@ from algotrace import algohone, algohone_service, plugins
 from algotrace.classroom import ClassroomError
 from tests.test_track import Base
 
-# 代替算砚的面板服务：同样的启动方式、令牌、Cookie、来源检查和回答格式
+# 代替算砚：panel 有同样的启动方式、令牌、Cookie 和来源检查，api 有同样的要求和回答（格式见算砚的 docs/api.md）
 PANEL = r'''
 import json, os, sys
 from http.server import BaseHTTPRequestHandler
 from socketserver import TCPServer  # HTTPServer 启动时会查主机名，有的电脑上很慢
-state = {"oj": {"profiles": []}, "credentials": {}, "contests": [{"id": "c1", "title": "模拟赛", "problems": ["apple"]}]}
-job = None
-log = open(os.environ["PANEL_LOG"], "a", encoding="utf-8")
+
+def api(name, q):
+    login, saved = q.pop("login", None), os.environ.get("SAVED")
+    with open(os.environ["PANEL_LOG"], "a", encoding="utf-8") as f: f.write(json.dumps([name, q]) + "\n")
+    def bad(error, message, **more): return {"ok": False, "error": error, "message": message, **more}
+    links = [{"id": "school", "name": "学校", "oj": "hoj", "base": "https://oj.example.com", "user": "root", "signedIn": bool(saved), "rules": ["oi", "acm"], "places": True},
+             {"id": "exam", "name": "机房", "oj": "syncoj", "base": "http://10.0.0.5:8000", "user": "", "signedIn": False, "rules": [], "places": True}]
+    if name == "connections": return {"ok": True, "connections": links}
+    if name == "contests": return {"ok": True, "contests": [{"id": "c1", "title": "模拟赛", "problems": ["apple"]}, {"id": "c2", "title": "同名", "problems": []}, {"id": "c3", "title": "同名", "problems": []}]}
+    if login is None and saved != "good": return bad("login", "还没有登录")
+    if login not in (None, {"password": "right"}, {"token": "right"}): return bad("login", "用户名或密码错误")
+    if name == "places": return {"ok": True, "places": [{"id": 7, "name": "一班"}]}
+    confirm, place = q.pop("confirm", None), {"id": 7, "name": "一班"} if q.get("place") else None
+    if name == "create-contest":
+        if confirm: return {"ok": True, "stage": "done", "message": "已创建比赛", "created": {"id": "1", "url": "x"}}
+        return {"ok": True, "stage": "preview", "message": "", "confirm": "code", "title": "模拟赛", "place": place, "problems": [{"problem": "apple", "pid": "P1", "published": False}]}
+    change = {"none": "blocked", "same": "same", "old": "update"}
+    items = [{"problem": p, "change": change.get(p, "create"), "pid": None, "message": "原因", "changes": ["难度 2 变为 3"] if p == "old" else [], "warnings": []} for p in q["problems"]]
+    shown = {"stage": "preview", "place": place, "items": items, "needs": ["running"] if q["connection"] == "exam" else []}
+    if any(x["change"] == "blocked" for x in items): return bad("blocked", "不能发布", **shown, confirm=None)
+    if all(x["change"] == "same" for x in items): return {"ok": True, "message": "线上与本地一致，不需要发布", **shown, "confirm": None}
+    if not confirm: return {"ok": True, "message": "预演通过", **shown, "confirm": "code"}
+    if confirm != "code" or q.get("accept", []) != shown["needs"]: return bad("changed", "确认码无效", **shown, confirm="code")
+    done = [{**x, "pid": "P9", "status": "failed" if x["problem"] == "bad" else "same" if x["change"] == "same" else "ok"} for x in items]
+    if any(x["status"] == "failed" for x in done): return bad("failed", "有题目没有发布", stage="done", items=done)
+    return {"ok": True, "stage": "done", "message": "已发布到 学校", "items": done}
+
+if sys.argv[1] == "api":
+    if os.environ.get("OLD"): sys.exit(2)
+    answer = {"api": 1, "message": "", **api(sys.argv[2], json.loads(sys.stdin.buffer.read() or b"{}"))}
+    sys.stdout.buffer.write(json.dumps(answer, ensure_ascii=False).encode() + b"\n")
+    sys.exit(0 if answer["ok"] else 1)
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
-    def reply(self, code, value, **headers):
-        text = json.dumps(value).encode()
+    def reply(self, code, **headers):
         self.send_response(code)
-        for k, v in {"Content-Length": len(text), **headers}.items(): self.send_header(k.replace("_", "-"), str(v))
-        self.end_headers(); self.wfile.write(text)
+        for k, v in {"Content-Length": 0, **headers}.items(): self.send_header(k.replace("_", "-"), str(v))
+        self.end_headers()
     def do_GET(self):
-        global job
-        if self.path == "/?token=t": return self.reply(303, "", Set_Cookie="aho=t; HttpOnly", Location="/")
-        if self.headers["Cookie"] != "aho=t": return self.reply(401, {"ok": False, "error": {"message": "没有令牌"}})
-        if self.path == "/":
-            return self.reply(200, "", Content_Security_Policy="default-src 'self'; frame-ancestors " + os.environ.get("AHO_EMBED_ORIGIN", "'none'"))
-        now = job
-        if job and job["status"] == "running": job = {**job, "status": "failed" if job["problem"] == "bad" else "ok", "message": "做完了"}
-        self.reply(200, {"ok": True, "value": state if self.path.endswith("/state") else now})
-    def do_POST(self):
-        global job
-        a = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        assert self.headers["Origin"] == f"http://127.0.0.1:{port}"
-        log.write(json.dumps({k: v for k, v in a.items() if k != "password"}) + "\n"); log.flush()
-        done = {"ok": True, "message": "好"}
-        if a["kind"] == "oj-save": state["oj"]["profiles"].append(a["profile"])
-        elif a["kind"] == "oj-sign-in" and a["password"] != "right": done = {"ok": False, "message": "用户名或密码错误"}
-        elif a.get("dir") == "none": return self.reply(400, {"ok": False, "error": {"message": "没有这道题"}})
-        elif a.get("dryRun") is False: job = {"problem": a.get("dir"), "status": "running", "step": 1, "steps": 2, "message": "上传"}
-        self.reply(200, {"ok": True, "value": done})
+        if self.path == "/?token=t": return self.reply(303, Set_Cookie="aho=t; HttpOnly", Location="/")
+        if self.headers["Cookie"] != "aho=t": return self.reply(401)
+        self.reply(200, Content_Security_Policy="default-src 'self'; frame-ancestors " + os.environ.get("AHO_EMBED_ORIGIN", "'none'"))
 server = TCPServer(("127.0.0.1", 0), H); port = server.server_address[1]
 sys.stdout.buffer.write(f"管理面板：http://127.0.0.1:{port}/?token=t\n".encode()); sys.stdout.flush()
 server.serve_forever()
@@ -56,66 +69,80 @@ class Service(Base):
         super().setUp()
         (self.root / "panel.py").write_text(PANEL, "utf-8")
         self.log = self.root / "log"
+        self.log.write_text("", "utf-8")
         for patch in (mock.patch.object(algohone_service, "command", lambda: [sys.executable, str(self.root / "panel.py")]),
                       mock.patch.dict(os.environ, {"PANEL_LOG": str(self.log)})):
             patch.start()
             self.addCleanup(patch.stop)
-        self.service = algohone_service.Service(self.root)
-        self.addCleanup(self.service.close)
-        self.quiet(algohone_service.sites, self.service, "school", "hoj", "https://oj.example.com/", "root")
-        self.log.write_text("", "utf-8")
 
-    def quiet(self, call, *args, **more):
+    def quiet(self, call, *args, password="right", **more):
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
+        with contextlib.redirect_stdout(out), mock.patch("getpass.getpass", lambda _: password):
             call(*args, **more)
         return out.getvalue()
 
-    def sent(self):
-        return self.log.read_text("utf-8")
+    def sent(self, name):
+        return [q for n, q in map(json.loads, self.log.read_text("utf-8").splitlines()) if n == name]
 
-    def publish(self, *dirs, password="right", **more):
-        with mock.patch("getpass.getpass", lambda _: password):
-            return self.quiet(algohone_service.publish, self.service, dirs, "school", **{"ask": lambda _: True, **more})
+    def publish(self, *dirs, site="school", **more):
+        return self.quiet(algohone_service.publish, self.root, dirs, site, **{"ask": lambda _: True, **more})
 
     def test_nothing_sent_without_consent(self):
         self.assertIn("已取消", self.publish("apple", ask=lambda _: False))
-        self.assertNotIn("dryRun", self.sent())
-        self.assertNotIn("sign-in", self.sent())
-        # 有一道题预演不通过，就全部不发布
-        with self.assertRaises(ClassroomError):
+        with self.assertRaisesRegex(ClassroomError, "什么都没有发送"):     # 有一道题不能发布，就全部不发布
             self.publish("apple", "none")
-        with self.assertRaises(ClassroomError):
-            self.publish("apple", password="wrong")
-        self.assertNotIn("dryRun", self.sent())
+        for password, why in (("wrong", "密码错误"), ("", "没有输入")):
+            with self.assertRaisesRegex(ClassroomError, why):
+                self.publish("apple", password=password)
+        self.assertIn("不需要发布", self.publish("same"))
+        self.assertFalse([q for q in self.sent("publish") if "confirm" in q])
+        self.assertNotIn("right", self.log.read_text("utf-8"))
 
     def test_publish(self):
-        said = self.publish("apple", "pear", pids=["P1", "P2"])
-        self.assertIn("做完了", said)
-        self.assertEqual(self.sent().count('"dryRun": false'), 2)
-        self.assertEqual(self.sent().count('"hidden": true'), 4)
-        with self.assertRaisesRegex(ClassroomError, "前面的 1 道已经发布"):
-            self.publish("apple", "bad", "pear")
-        with self.assertRaises(ClassroomError):
-            self.publish("apple", "pear", pids=["P1"])
+        said = self.publish("apple", "old", "same", place="7")
+        for text in ("「一班」", "apple：新建，题号由 OJ 决定", "难度 2 变为 3", "same：不用发布", "apple：已发布，题号 P9"):
+            self.assertIn(text, said)
+        self.assertEqual(self.sent("publish")[-1], {"connection": "school", "problems": ["apple", "old", "same"], "place": 7, "confirm": "code"})
+        with self.assertRaisesRegex(ClassroomError, "没有全部发布成功"):
+            self.publish("apple", "bad")
+        with self.assertRaisesRegex(ClassroomError, "已有：school、exam"):
+            self.publish("apple", site="other")
+        self.assertIn("场次正在进行", self.publish("apple", site="exam", place="7"))      # 算衡要写明同意
+
+    def test_saved_login(self):
+        ask = mock.Mock(return_value="right")
+        for saved, times in (("good", 0), ("expired", 1)):      # 保存的登录失效时再问一次
+            with mock.patch.dict(os.environ, {"SAVED": saved}), mock.patch("getpass.getpass", ask), contextlib.redirect_stdout(io.StringIO()):
+                self.assertTrue(algohone_service.publish(self.root, ["apple"], "school", ask=lambda _: True))
+            self.assertEqual(ask.call_count, times)
 
     def test_contest(self):
-        with mock.patch("getpass.getpass", lambda _: "right"):
-            said = self.quiet(algohone_service.contest, self.service, "模拟赛", "school", "2099-03-01T08:30", 3.5, "oi", ask=lambda _: True)
+        def contest(name="模拟赛", site="school", start="2099-03-01T08:30", rule="oi", ok=True):
+            return self.quiet(algohone_service.contest, self.root, name, site, start, 3.5, rule, ask=lambda _: ok)
+        self.assertIn("已取消", contest(ok=False))
+        said = contest()
         self.assertIn("3.5 小时，OI 赛制，1 道题", said)
-        self.assertIn('"id": "c1"', self.sent())
-        for name, start in (("没有", "2099-03-01T08:30"), ("c1", "2020-03-01T08:30"), ("c1", "明天")):
-            with self.assertRaises(ClassroomError):
-                algohone_service.contest(self.service, name, "school", start, 3, "oi", ask=lambda _: True)
+        self.assertIn("P1 apple（没有发布记录", said)
+        self.assertEqual([q.get("confirm") for q in self.sent("create-contest")], [None, None, "code"])
+        self.assertEqual(self.sent("create-contest")[0]["contest"], "c1")
+        for more in ({"name": "没有"}, {"name": "同名"}, {"start": "2020-03-01T08:30"}, {"start": "明天"}, {"rule": "ioi"}, {"site": "exam"}):
+            with self.subTest(more), self.assertRaises(ClassroomError):
+                contest(**more)
 
     def test_sites(self):
-        self.assertIn("school：hoj，https://oj.example.com，root，还没有登录", self.quiet(algohone_service.sites, self.service))
-        for more in (("school", "hoj", "https://x"), ("new", None, None)):
-            with self.assertRaises(ClassroomError):
-                algohone_service.sites(self.service, *more)
+        self.assertIn("school：hoj，https://oj.example.com，root，还没有登录", self.quiet(algohone_service.sites, self.root))
+        self.assertIn("7：一班", self.quiet(algohone_service.sites, self.root, "school"))
+
+    def test_bad_answers(self):
+        with mock.patch.dict(os.environ, {"OLD": "1"}), self.assertRaisesRegex(ClassroomError, "版本太旧"):
+            algohone_service.call(self.root, "info")
+        with mock.patch.object(algohone_service, "command", lambda: [sys.executable, "-c", "print('x')"]), \
+                self.assertRaisesRegex(ClassroomError, "看不懂"):
+            algohone_service.call(self.root, "info")
 
     def test_embed(self):
-        self.assertFalse(self.service.embeds)
+        with algohone_service.Service(self.root) as s:
+            self.assertFalse(s.embeds)
         with algohone_service.Service(self.root, origin="http://127.0.0.1:8123") as s:
             self.assertTrue(s.embeds)
             self.assertIn("token=", s.url)
@@ -132,10 +159,10 @@ class Service(Base):
         def one(version):
             entry = {**next(p for p in plugins.CATALOG if p["id"] == "algohone"), "probe": lambda: version}
             return plugins.status([entry])[0]
-        self.assertTrue(one("0.8.0")["ready"])
+        self.assertTrue(one("0.10.0")["ready"])
         self.assertTrue(one("0.10.0-beta.1")["ready"])
         self.assertIn("plugins install algohone", one(None)["help"])
-        self.assertIn("现在是 0.7.9", one("0.7.9")["help"])
+        self.assertIn("现在是 0.9.0", one("0.9.0")["help"])
         self.assertTrue(plugins.status([p for p in plugins.CATALOG if p["id"] == "algogauge"])[0]["ready"])
 
     def test_output_through_pipe(self):
