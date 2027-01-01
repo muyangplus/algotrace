@@ -160,6 +160,27 @@ class Client:
             return None
 
 
+def summary_lines(summary):
+    """算衡给出的影响范围 -> 给教师看的几行字。没见过的内容也列出来，不能漏。"""
+    names = {"contests": "场次", "players": "考号", "problems": "题目", "machines": "机器", "confirm_text": "输入的名称"}
+    if not isinstance(summary, dict):
+        return [str(summary)]
+    lines = [str(summary["title"])] if summary.get("title") else []
+    for key, value in summary.items():
+        if key == "title":
+            continue
+        if isinstance(value, dict) and set(value) == {"total", "items"}:
+            more = value["total"] - len(value["items"])
+            lines.append(f"{names.get(key, key)} {value['total']} 个：{'、'.join(map(str, value['items']))}{' 等' if more > 0 else ''}")
+        elif key == "counts" and isinstance(value, dict):
+            lines += [f"{k}：{v}" for k, v in value.items()]
+        elif key == "changes" and isinstance(value, list):
+            lines += [x if isinstance(x, str) else json.dumps(x, ensure_ascii=False) for x in value]
+        else:
+            lines.append(f"{names.get(key, key)}：{value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)}")
+    return lines
+
+
 def contest_plan(name, start, hours):
     """-> 新建场次的内容。start 是这台电脑的时间，例如 2027-03-01T08:30。"""
     name = " ".join(str(name or "").split())
@@ -209,7 +230,7 @@ def new(client, name, start, hours, ask):
             break
         except NeedConfirm as e:
             print("情况有变化，请重新看一遍：" if e.changed else "算衡要求确认：")
-            print(e.summary if isinstance(e.summary, str) else json.dumps(e.summary, ensure_ascii=False, indent=1))
+            print("\n".join("  " + x for x in summary_lines(e.summary)))
             if not ask("仍然继续吗？"):
                 print("已取消，没有新建。")
                 return None

@@ -237,6 +237,12 @@ class AlgoGaugeTest(unittest.TestCase):
         self.assertIn("已取消", self.new("y", "n", name="另一场"))
         self.assertEqual(len(Fake.made), 1)
 
+    def test_summary(self):
+        self.assertEqual(algogauge.summary_lines({
+            "title": "删除场次", "contests": {"total": 1, "items": ["m1"]}, "players": {"total": 60, "items": ["S1", "S2"]},
+            "counts": {"代码": 3}, "changes": ["状态改为进行中"], "confirm_text": "m1", "new": [1]}),
+            ["删除场次", "场次 1 个：m1", "考号 60 个：S1、S2 等", "代码：3", "状态改为进行中", "输入的名称：m1", "new：[1]"])
+
     def test_errors(self):
         for argv, token, text in ((("list", self.url), "bad", "令牌不对"), (("list", self.url), "old", "已经过期"),
                                   (("list", "10.0.0.5"), TOKEN, "请填写"), (("list", "http://127.0.0.1:1"), TOKEN, "连不上"),
