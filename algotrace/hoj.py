@@ -74,3 +74,24 @@ def read(data, now=None):
         "udict": {r["uid"]: {"displayName": r.get("realname") or r.get("username")} for r in data["rank"]},
     }
     return subs, board, cells, notes
+
+
+def ended(contest, now=None):
+    """比赛结束没有。以站点给出的状态为准，改自己电脑的时钟没有用；旧版站点没有状态时才比较时间。"""
+    if contest.get("status") is not None:
+        return contest["status"] == 1
+    return moment(contest["endTime"]) <= (time.time() if now is None else now)
+
+
+def overall(data, uid):
+    """整张榜单 -> 人数、每道题的平均得分率、uid 的名次。结果里没有别人的账号、姓名和成绩。"""
+    labels = [p["displayId"] for p in data["problems"]]
+
+    def rate(value):
+        if isinstance(value, dict):     # ACM 赛制
+            return float(value.get("isAC") is True)
+        return (value or 0) / 100
+    rows = {r["uid"]: [rate((r.get("submissionInfo") or {}).get(x)) for x in labels] for r in data["rank"]}
+    totals = {k: sum(v) for k, v in rows.items()}
+    return {"count": len(rows), "rank": 1 + sum(v > totals[uid] + 1e-9 for v in totals.values()),
+            "average": {x: sum(v[i] for v in rows.values()) / len(rows) for i, x in enumerate(labels)}}

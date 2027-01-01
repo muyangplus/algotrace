@@ -26,7 +26,7 @@ async function api(path, body) {
 if (location.hostname === 'localhost') location.hostname = '127.0.0.1';
 let R, route = { group: '', page: 'home', args: [] }, showNames = false, turn = 0, notice = '';
 const off = new Set(), pick = { students: new Set(), leave: null, to: '', day: '' }, find = { text: '', category: '', archived: false };
-const G = () => R.groups.find(g => g.id === route.group), nm = id => showNames && R.names[id] || id;
+const G = () => R.groups.find(g => g.id === route.group), self = () => R?.me.mode === 'me', nm = id => self() ? '我' : showNames && R.names[id] || id;
 const link = (page, ...args) => '#' + [route.group || 'all', page, ...args].map(encodeURIComponent).join('/');
 const go = (page, ...args) => { const h = link(page, ...args); if (location.hash === h) draw(); else location.hash = h };
 const query = (o = {}) => '?' + new URLSearchParams(Object.entries({ group: route.group, ...o }).filter(([, v]) => v));
@@ -36,7 +36,7 @@ const scoped = o => query({ ...o, contests: off.size ? contests.filter(c => !off
 const since = (s, g) => R.members.find(m => m.student === s && m.group === g && (!m.to || m.to > R.today));
 
 // ── 小部件 ──
-const ICON = { code: 'M8 7l-5 5 5 5M16 7l5 5-5 5M13.500 4.500l-3 15', book: 'M4 5c3-1 5.500-.5 8 1.500 2.500-2 5-2.500 8-1.500v14c-3-1-5.500-.5-8 1.500-2.500-2-5-2.500-8-1.500zM12 6.500v14', gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100', home: 'M3 10.5 12 3l9 7.5M5.5 9v11h13V9M10 20v-6h4v6', cup: 'M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 4.500 3.500 5M17 6h3c0 3-1 4.500-3.500 5M12 14v4M8 20h8', up: 'M3 17l6-6 4 4 8-9M15 6h6v6', aim: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 12h.01', flag: 'M5 21V4M5 4h13l-3 4.500 3 4.500H5', people: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.200 2.600 3.500 5.500', plus: 'M12 5v14M5 12h14', ok: 'M4 12.500l5 5L20 6.500' };
+const ICON = { code: 'M8 7l-5 5 5 5M16 7l5 5-5 5M13.500 4.500l-3 15', book: 'M4 5c3-1 5.500-.5 8 1.500 2.500-2 5-2.500 8-1.500v14c-3-1-5.500-.5-8 1.500-2.500-2-5-2.500-8-1.500zM12 6.500v14', gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100', home: 'M3 10.5 12 3l9 7.5M5.5 9v11h13V9M10 20v-6h4v6', cup: 'M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 4.500 3.500 5M17 6h3c0 3-1 4.500-3.500 5M12 14v4M8 20h8', up: 'M3 17l6-6 4 4 8-9M15 6h6v6', aim: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 12h.01', flag: 'M5 21V4M5 4h13l-3 4.500 3 4.500H5', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3', people: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.200 2.600 3.500 5.500', plus: 'M12 5v14M5 12h14', ok: 'M4 12.500l5 5L20 6.500' };
 const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 const head = (t, n, r = '') => `<div class="hd"><div><h1>${t}</h1><p>${n}</p></div>${r}</div>`;
 const row = x => `<li>${x}</li>`, kind = g => `<span class="tag ${g.kind}">${KIND[g.kind]}</span>`;
@@ -48,7 +48,8 @@ const topicTag = (t, group) => `<a class="tag" style="--c:oklch(.62 .15 ${(Math.
 const who = s => `<a href="${link('student', s)}">${esc(nm(s))}</a>`;
 const spark = t => { const g = t.contests.map(c => c.gap), n = g.length; if (n < 2) return ''; const x = i => 4 + i * 58 / (n - 1), y = v => 13 - v * 22; return `<svg class="spark" width="66" height="26" role="img" aria-label="与全体平均的差的变化"><path d="M4 13H62" stroke="var(--line2)" stroke-dasharray="2 3"/><path d="M${g.map((v, i) => x(i) + ' ' + y(v)).join('L')}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linejoin="round"/><circle cx="${x(n - 1)}" cy="${y(g[n - 1])}" r="3" fill="var(--blue)"/></svg>` };
 const waiting = list => list.length ? `<div class="next"><div><h3>有 ${list.reduce((a, c) => a + c.count, 0)} 道题的知识点还没确认，没有计入弱点</h3><p>${list.map(c => `${esc(c.title)} ${c.count} 道`).join('，')}</p></div><a class="btn" href="${link('contest', list[0].id, 'topics')}">去确认</a></div>` : '';
-const picker = () => contests.length > 1 ? `<details class="pk"><summary class="btn">计入 ${contests.length - off.size} 场比赛</summary><div>${contests.map(c => `<label><input type="checkbox" data-count="${esc(c.id)}" ${off.has(c.id) ? '' : 'checked'}>${esc(c.title)}<span class="hint">${begun(c.begin)}</span></label>`).join('')}</div></details>` : '';
+const counted = () => self() ? contests.filter(c => !c.locked) : contests;
+const picker = () => counted().length > 1 ? `<details class="pk"><summary class="btn">计入 ${counted().length - off.size} 场比赛</summary><div>${counted().map(c => `<label><input type="checkbox" data-count="${esc(c.id)}" ${off.has(c.id) ? '' : 'checked'}>${esc(c.title)}<span class="hint">${begun(c.begin)}</span></label>`).join('')}</div></details>` : '';
 const nothing = (t, p = '', a = '') => `<section class="card"><h3>${t}</h3>${p ? `<p class="hint">${p}</p>` : ''}${a ? `<div class="acts">${a}</div>` : ''}</section>`;
 const START = nothing('还没有比赛', '先在命令行运行 python -m algotrace connect 加上比赛网址，取得一场比赛，再刷新这一页。');
 
@@ -249,7 +250,7 @@ function showDesk(v) {
 // ── 设置 ──
 PAGES.setup = async () => {
   const [{ makeup: m }, W] = await Promise.all([api('/api/settings'), api('/api/works')]);
-  return head('设置', '') + parts(W) + `<section class="card"><h3>补课规则</h3><p class="hint">默认不用。打开之后，学生加入一个授课班时，列出加入以前讲过、他又没有达到的课。</p><form data-form="makeup"><div class="set" style="margin-top:10px"><label><input type="checkbox" name="on" ${m.on ? 'checked' : ''}>使用补课规则</label><label>得分率低于 <input type="number" name="line" min="1" max="100" value="${m.line}" style="width:76px;min-height:36px;padding:0 8px"> % 要补</label><label><input type="checkbox" name="other" ${m.other ? 'checked' : ''}>上课以前的比赛成绩也算</label></div><p class="hint" style="margin-top:8px">没有成绩的课也列为要补。</p><div class="acts"><button class="btn go">保存</button></div></form></section>`;
+  return head('设置', '') + ME.whose() + parts(W) + `<section class="card"><h3>补课规则</h3><p class="hint">默认不用。打开之后，学生加入一个授课班时，列出加入以前讲过、他又没有达到的课。</p><form data-form="makeup"><div class="set" style="margin-top:10px"><label><input type="checkbox" name="on" ${m.on ? 'checked' : ''}>使用补课规则</label><label>得分率低于 <input type="number" name="line" min="1" max="100" value="${m.line}" style="width:76px;min-height:36px;padding:0 8px"> % 要补</label><label><input type="checkbox" name="other" ${m.other ? 'checked' : ''}>上课以前的比赛成绩也算</label></div><p class="hint" style="margin-top:8px">没有成绩的课也列为要补。</p><div class="acts"><button class="btn go">保存</button></div></form></section>`;
 };
 
 // ── 学生与班级 ──
@@ -287,7 +288,7 @@ PAGES['class-new'] = async () => head('新建班级或分组', '数量不限，�
 const COUNT = { papers: n => `往届 ${n} 道`, outline: () => '考纲', lines: () => '分数线' };
 PAGES.events = async () => {
   const E = await api('/api/events'); PAGES.events.data = E;
-  return head('目标赛事', '数量不限，一个班级或分组、一名学生都可以选几个', `<a class="btn go" href="${link('event-new')}">${ic('plus')}新建赛事</a>`) + (E.events.length ? `<section class="card"><div class="set"><input type="text" id="find" value="${esc(find.text)}" placeholder="搜索赛事" aria-label="搜索赛事" style="margin:0;width:220px"><select data-change="category" aria-label="分类"><option value="">全部分类</option>${[...new Set(E.events.map(e => e.category).filter(Boolean))].map(c => `<option ${c === find.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><label><input type="checkbox" data-change="archived" ${find.archived ? 'checked' : ''}>看已归档的</label></div><div id="found">${eventRows(E)}</div></section>` : nothing('还没有赛事', '什么赛事都可以建，例如校赛、市赛、省选、夏令营选拔，只有名称必须填。'));
+  return head('目标赛事', self() ? '数量不限，可以选几个做目标' : '数量不限，一个班级或分组、一名学生都可以选几个', `<a class="btn go" href="${link('event-new')}">${ic('plus')}新建赛事</a>`) + (E.events.length ? `<section class="card"><div class="set"><input type="text" id="find" value="${esc(find.text)}" placeholder="搜索赛事" aria-label="搜索赛事" style="margin:0;width:220px"><select data-change="category" aria-label="分类"><option value="">全部分类</option>${[...new Set(E.events.map(e => e.category).filter(Boolean))].map(c => `<option ${c === find.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><label><input type="checkbox" data-change="archived" ${find.archived ? 'checked' : ''}>看已归档的</label></div><div id="found">${eventRows(E)}</div></section>` : nothing('还没有赛事', '什么赛事都可以建，例如校赛、市赛、省选、夏令营选拔，只有名称必须填。'));
 };
 function eventRows(E) {
   const q = find.text.trim().toLowerCase(), L = E.events.filter(e => e.archived === find.archived && (!find.category || e.category === find.category) && (e.name + e.category).toLowerCase().includes(q)).sort((a, b) => (a.date || '9').localeCompare(b.date || '9'));
@@ -301,10 +302,10 @@ PAGES['event-new'] = async from => {
 const TABS = { compare: '差距', award: '奖项参考', train: '训练单', papers: '往届题目', outline: '考纲', info: '基本信息' };
 PAGES.event = async (id, tab = 'compare', student = '') => {
   if (!TABS[tab]) tab = 'compare';
-  const [D, all] = await Promise.all([api('/api/event' + query({ id, student })), api('/api/events')]), e = D.event, name = student ? esc(nm(student)) : '全体学生';
+  const [D, all] = await Promise.all([api('/api/event' + query({ id, student })), api('/api/events')]), e = D.event, name = self() ? '我' : student ? esc(nm(student)) : '全体学生';
   const ok = D.compare.filter(x => x.past && x.state === 'ok').length, n = D.compare.filter(x => x.past).length, years = [...new Set(e.papers.map(p => p.year))], unit = e.scoring === 'points' ? '分' : '题';
   const sub = { compare: n ? `${n} 个知识点，达到 ${ok} 个` : '还没有往届题目', award: D.estimate.missing.length ? '数据不足' : `把握${D.estimate.sure}`, train: D.training.length ? `先补 ${D.training.slice(0, 2).map(x => esc(x.topic)).join('、')}` : '没有要补的', papers: `${e.papers.length} 道`, outline: e.outline.length ? `${e.outline.length} 个知识点` : '还没有录入', info: [e.problems && `${e.problems} 题`, e.hours && `${e.hours} 小时`].filter(Boolean).join('，') || '可以不填' };
-  const choose = D.people.length ? `<select data-change="whose" data-id="${id}" data-tab="${tab}" aria-label="看谁"><option value="">全体学生</option>${D.people.map(s => `<option value="${s}" ${s === student ? 'selected' : ''}>${esc(nm(s))}</option>`).join('')}</select>` : '';
+  const choose = D.people.length && !self() ? `<select data-change="whose" data-id="${id}" data-tab="${tab}" aria-label="看谁"><option value="">全体学生</option>${D.people.map(s => `<option value="${s}" ${s === student ? 'selected' : ''}>${esc(nm(s))}</option>`).join('')}</select>` : '';
   return head(esc(e.name) + (e.archived ? ' <span class="tag">已归档</span>' : ''), [e.category, all.scoring[e.scoring], e.date && `${ymd(e.date)} 比赛`].filter(Boolean).map(esc).join('，'), choose) +
     `<div class="sg">${Object.entries(TABS).map(([k, t]) => `<a href="${link('event', id, k, ...(student ? [student] : []))}" ${k === tab ? 'aria-current="true"' : ''}><b>${t}</b><span>${sub[k]}</span></a>`).join('')}</div>` + EVENT[tab](e, D, { name, years, unit, all, student });
 };
@@ -345,10 +346,15 @@ PAGES.student = async id => {
   return head(`${esc(nm(id))} ${TREND[T.trend]}`, T.change == null ? '参加的比赛不到 4 场，还看不出变化' : `最初两场${say(two(T.contests.slice(0, 2)))}，最近两场${say(two(T.contests.slice(-2)))}`, picker()) +
     `<section class="card"><div class="ch"><h3>${now.length ? `现在在 ${now.length} 个班级或分组里` : '还不在任何班级或分组里'}</h3><button class="btn" data-do="adjust" data-s="${id}">调整班级</button></div>${D.members.length ? `<ol class="tl">${D.members.slice().sort((a, b) => !!(a.to && a.to <= R.today) - !!(b.to && b.to <= R.today)).map(m => { const x = R.groups.find(x => x.id === m.group); return `<li class="${m.to && m.to <= R.today ? 'o' : ''}"><div><b>${esc(x.name)}</b> ${kind(x)} <span class="hint">${ymd(m.from)} 加入${m.to ? `，${ymd(m.to)} 离开` : ''}</span></div></li>` }).join('')}</ol>` : ''}</section>` +
     (C ? courses(C, id) : '') +
-    (aim ? `<section class="card"><div class="ch"><h3>${aim.own ? '自己的目标' : '目标，跟全组一样'}</h3>${aim.own ? `<button class="lk" data-do="goal-reset" data-s="${id}">改回跟全组一样</button>` : ''}</div>${goalPicker(E, aim.chosen, id)}${aim.goals.map(f => `<div style="margin-top:16px"><div class="ch"><b>${esc(f.name)}${f.gap == null ? '' : f.gap > 0 ? `：估计 ${Math.round(f.estimate.value)}，离${esc(f.want)}线差 ${Math.ceil(f.gap)}` : `：估计 ${Math.round(f.estimate.value)}，能过${esc(f.want)}线`}</b>${Object.keys(f.estimate.bars).length ? `<label class="hint">奖项 <select data-change="award" data-s="${id}" data-id="${f.event}">${Object.keys(f.estimate.bars).map(a => `<option ${a === f.want ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></label>` : ''}</div>${f.estimate.missing.length ? `<p class="hint">还不能估计：${f.estimate.missing.map(esc).join('；')}。</p>` : `<div class="one"><div class="ax">${scale(f.estimate)}</div>${bar(f)}</div>`}${f.training.length ? `<p style="margin-top:6px">先练 ${f.training.map(x => esc(x.topic)).join('、')}　<a href="${link('event', f.event, 'train', id)}">看训练单</a></p>` : ''}</div>`).join('')}</section>` : '') +
-    (T.contests.length ? `<section class="card"><div class="ch"><h3>每场比赛的得分率</h3><div class="key"><span><i class="a"></i>${esc(nm(id))}</span><span><i class="b"></i>全体平均</span></div></div><div class="plot" id="plot"></div><div class="scroll"><table class="list"><thead><tr><th class="l">比赛</th><th>得分率</th><th>全体平均</th><th>与平均的差</th><th>名次</th></tr></thead><tbody>${D.contests.slice().reverse().map(c => { const t = T.contests.find(x => x.id === c.id); return `<tr><th><a href="${link('contest', c.id)}">${esc(c.title)}</a><small>${begun(c.begin)}${t && !D.scores[c.id].inside ? '，当时不在这里' : ''}</small></th>${t ? `<td>${pc(t.rate)}</td><td>${pc(t.average)}</td><td>${sg(t.gap)}</td><td>${t.rank} / ${t.count}</td>` : '<td colspan="4" class="hint">没有参加</td>'}</tr>` }).join('')}</tbody></table></div></section>` : nothing('选中的比赛都没有参加')) +
+    (aim ? `<section class="card"><div class="ch"><h3>${aim.own ? '自己的目标' : '目标，跟全组一样'}</h3>${aim.own ? `<button class="lk" data-do="goal-reset" data-s="${id}">改回跟全组一样</button>` : ''}</div>${goalPicker(E, aim.chosen, id)}${goalRows(aim, id)}</section>` : '') +
+    (T.contests.length ? trackCard(D) : nothing('选中的比赛都没有参加')) +
     `<section class="card"><h3>弱点</h3>${D.weak.length ? D.weak.map(w => `<div style="margin-top:14px"><p>${topicTag(w.topic)} <b>${pc(w.rate)}</b> <span class="hint">全体 ${pc(w.everyone)}，考过 ${w.problems.length} 道${w.sure ? '' : '，题少，仅供参考'}</span>　<span class="tag o">${w.shared ? '全体也弱，课上讲' : '自己弱，单独补'}</span></p><div class="scroll" style="margin-top:4px"><table class="list"><tbody>${w.problems.map(p => `<tr><th><a href="${link('contest', p.contest)}">${esc(p.label)} ${esc(p.title)}</a><small>${esc(D.contests.find(c => c.id === p.contest)?.title)}</small></th><td>${pc(p.rate)}</td><td class="l wr" style="width:58%">${p.review ? `<a href="${link('contest', p.contest, 'code', p.label, id)}">看讲评</a> ${p.review.cause ? `<span class="tag w">${esc(p.review.cause)}</span> ` : ''}${esc(p.review.summary)}` : `<a href="${link('contest', p.contest, 'code', p.label, id)}">看代码</a>`}</td></tr>`).join('')}</tbody></table></div></div>`).join('') : '<p class="hint">没有得分率低于 40% 且考过 2 道以上的知识点。</p>'}</section>`;
 };
+const goalRows = (aim, id) => `${aim.goals.map(f => `<div style="margin-top:16px"><div class="ch"><b>${esc(f.name)}${f.gap == null ? '' : f.gap > 0 ? `：估计 ${Math.round(f.estimate.value)}，离${esc(f.want)}线差 ${Math.ceil(f.gap)}` : `：估计 ${Math.round(f.estimate.value)}，能过${esc(f.want)}线`}</b>${Object.keys(f.estimate.bars).length ? `<label class="hint">奖项 <select data-change="award" data-s="${id}" data-id="${f.event}">${Object.keys(f.estimate.bars).map(a => `<option ${a === f.want ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></label>` : ''}</div>${f.estimate.missing.length ? `<p class="hint">还不能估计：${f.estimate.missing.map(esc).join('；')}。</p>` : `<div class="one"><div class="ax">${scale(f.estimate)}</div>${bar(f)}</div>`}${f.training.length ? `<p style="margin-top:6px">先练 ${f.training.map(x => esc(x.topic)).join('、')}　<a href="${link('event', f.event, 'train', id)}">看训练单</a></p>` : ''}</div>`).join('')}`;
+function trackCard(D) {
+  const T = D.track;
+  return `<section class="card"><div class="ch"><h3>每场比赛的得分率</h3><div class="key"><span><i class="a"></i>${esc(nm(D.id))}</span><span><i class="b"></i>全体平均</span></div></div><div class="plot" id="plot"></div><div class="scroll"><table class="list"><thead><tr><th class="l">比赛</th><th>得分率</th><th>全体平均</th><th>与平均的差</th><th>名次</th></tr></thead><tbody>${D.contests.slice().reverse().map(c => { const t = T.contests.find(x => x.id === c.id); return `<tr><th><a href="${link('contest', c.id)}">${esc(c.title)}</a><small>${begun(c.begin)}${t && !D.scores[c.id].inside ? '，当时不在这里' : ''}</small></th>${t ? `<td>${pc(t.rate)}</td><td>${pc(t.average)}</td><td>${sg(t.gap)}</td><td>${t.rank} / ${t.count}</td>` : '<td colspan="4" class="hint">没有参加</td>'}</tr>` }).join('')}</tbody></table></div></section>`;
+}
 function courses(C, id) {
   const s = C.students.find(s => s.id === id), L = s ? C.lessons.filter(x => s.each[x.id] != null) : [], ok = L.filter(x => s.each[x.id] >= MASTER - 1e-9).length;
   return (L.length ? `<section class="card"><h3>${L.length} 节课有成绩，掌握了 ${ok} 节</h3><div class="crs">${L.map(x => `<a href="${lh(x, 'check')}"><span>第 ${x.no} 节</span><b>${esc(x.topic)}</b><span class="${s.each[x.id] < MASTER - 1e-9 ? 'down' : ''}">${pc(s.each[x.id])}${s.each[x.id] < MASTER - 1e-9 ? '，没掌握' : ''}</span></a>`).join('')}</div></section>` : '') +
@@ -381,7 +387,9 @@ async function topicPage(name) {
 // ── 比赛 ──
 PAGES.contests = async () => contests.length ? PAGES.contest(contests.at(-1).id) : head('比赛', '') + START;
 PAGES.contest = async (id, tab = 'scores', label = '', student = '') => {
-  const g = G(), D = await api('/api/contest' + query({ id })), n = D.problems.filter(p => !p.ok).length, flow = g && g.kind !== 'teach' && D.students.length;
+  const g = G(), D = await api('/api/contest' + query({ id }));
+  if (D.locked && tab !== 'scores') return head(esc(D.title), '还没有结束') + lockedCard(D);
+  const n = D.problems.filter(p => !p.ok).length, flow = g && g.kind !== 'teach' && D.students.length;
   const r = flow ? (await api('/api/round' + query({ id }))).round : null, W = r?.last && ['fix', 'retest'].includes(tab) ? await api('/api/works') : null;
   if (!['scores', 'topics', 'code'].includes(tab) && !r) tab = 'scores';
   const sub = `${begun(D.begin)}，${D.students.length} 人参加，${D.problems.length} 道题${D.mismatches ? `，和榜单核对有 ${D.mismatches} 格不一致` : ''}`;
@@ -390,6 +398,8 @@ PAGES.contest = async (id, tab = 'scores', label = '', student = '') => {
   const more = r && ['scores', 'topics'].includes(tab) ? `<p><a href="${link('contest', id, tab === 'topics' ? 'scores' : 'topics')}">${tab === 'topics' ? '看得分' : n ? `有 ${n} 道题的知识点要确认` : '看每道题的知识点'}</a></p>` : '';
   return title + (tab === 'topics' ? topicForm(id, D) : tab === 'code' ? codePage(id, D, r, label, student) : tab === 'scores' ? scoreTable(id, D) : ROUND[tab](r, g, W)) + more;
 };
+const clock = t => { const d = new Date(t * 1000), z = n => String(n).padStart(2, '0'), day = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5); return `${day ? `${d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '/'}${d.getMonth() + 1}/${d.getDate()} ` : '今天 '}${z(d.getHours())}:${z(d.getMinutes())}` };
+const lockedCard = D => `<section class="card lockd">${ic('lock')}<div><h3>比赛结束后才能看讲评</h3><p class="hint">${esc(D.title)} ${clock(D.end)} 结束。结束前不讲评代码，也不显示题目的知识点，这场先不计入弱点。结束后再取一次，就能看到。</p></div></section>`;
 const topicForm = (id, D) => `<section class="card"><div class="ch"><h3>每道题考什么</h3>${D.problems.some(p => !p.ok && p.topics.length) ? `<button class="btn go" data-do="confirm" data-id="${esc(id)}">全部确认</button>` : ''}</div><p class="hint">确认后才计入弱点。几个知识点用顿号隔开，难度 1–10，可以不填。</p><datalist id="topics">${D.names.map(t => `<option>${esc(t)}</option>`).join('')}</datalist>${D.problems.map(p => `<form class="tp" data-form="topics" data-id="${esc(id)}" data-label="${esc(p.label)}"><b>${esc(p.label)} ${esc(p.title)}</b><input type="text" name="topics" list="topics" required value="${esc(p.topics.join('、'))}" aria-label="${esc(p.label)} 的知识点" placeholder="例如 最短路"><input type="number" name="difficulty" min="1" max="10" value="${p.difficulty ?? ''}" aria-label="${esc(p.label)} 的难度" placeholder="难度"><button class="btn">${p.ok ? '保存' : '确认'}</button><span class="hint">${p.ok ? '<span class="tag up">已计入</span>' : ''} ${esc(p.source)}</span></form>`).join('')}</section>`;
 const scoreTable = (id, D) => (D.students.length ? `<section class="card"><div class="ch"><h3>每道题的得分率</h3>${SCALE}</div><div class="scroll"><table><thead><tr><th>名次</th><th class="l">学生</th>${D.problems.map(p => `<th>${esc(p.label)}<small>${esc(p.title)}</small></th>`).join('')}<th>合计</th></tr></thead><tbody>${D.students.map(s => `<tr><td>${s.rank}</td><th>${who(s.id)}</th>${s.cells.map(v => v === null ? '<td class="hint">没有提交</td>' : v === false ? '<td class="hint">还没评测</td>' : cell(v)).join('')}<td><b>${pc(s.rate)}</b></td></tr>`).join('')}<tr><td></td><th>全体平均</th>${D.problems.map(p => cell(p.average)).join('')}<td>${pc(D.average)}</td></tr></tbody></table></div></section>` : nothing(`比赛那天，${esc(G()?.name)}里没有人参加`, '班级统计只算比赛当天的成员。学生自己的成绩在学生页里都能看到。'));
 function codePage(id, D, r, label, student) {
@@ -431,12 +441,14 @@ const ROUND = {
 // ── 外框 ──
 const MENU = [['home', 'home', '今天'], ['contests', 'cup', '比赛'], ['problems', 'code', '题目'], ['students', 'up', '成绩跟踪'], ['weak', 'aim', '弱点分析'], ['events', 'flag', '目标赛事'], ['class', 'people', '学生与班级'], ['setup', 'gear', '设置']], UNDER = { 'lesson-new': 'lesson', contest: 'contests', student: 'students', event: 'events', 'event-new': 'events', 'class-new': 'class' };
 function nav() {
+  if (R.me.mode !== 'teacher') return ME.nav();
+  document.body.classList.remove('first');
   const on = UNDER[route.page] || route.page;
   $('nav').innerHTML = `<b>算迹 AlgoTrace</b><select id="gsel" data-change="group" aria-label="看哪个班级或分组"><option value="">全部</option>${R.groups.map(g => `<option value="${g.id}" ${g.id === route.group ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select><div class="gl" role="group" aria-label="看哪个班级或分组"><button data-group="" aria-pressed="${!route.group}"><span>全部</span><small>${R.students.length} 人</small></button>${R.groups.map(g => `<button data-group="${g.id}" aria-pressed="${g.id === route.group}" title="${esc(g.name)}"><span>${esc(g.name)}</span><small>${KIND[g.kind]}</small></button>`).join('')}</div>${(G()?.kind === 'teach' ? [MENU[0], ['lesson', 'book', '每节课'], ...MENU.slice(1)] : MENU).map(([p, i, t]) => `<a href="${link(p)}" ${p === on ? 'aria-current="true"' : ''}>${ic(i)}${p === 'contests' && G()?.kind === 'prep' ? '每一轮' : t}</a>`).join('')}<i></i><label><input type="checkbox" data-change="names" ${showNames ? 'checked' : ''}>显示姓名</label>`;
   $('nav').querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const L = $('list'), id = route.args[0];
   L.hidden = !(['contests', 'contest'].includes(route.page) && contests.length || ['student'].includes(route.page) && R.students.length);
-  if (!L.hidden) L.innerHTML = route.page === 'student' ? (G()?.students || R.students).map(s => `<a class="it" href="${link('student', s)}" ${s === id ? 'aria-current="true"' : ''}><span class="ln"><b>${esc(nm(s))}</b></span></a>`).join('') : contests.slice().reverse().map(c => `<a class="it" href="${link('contest', c.id)}" ${c.id === (id || contests.at(-1).id) ? 'aria-current="true"' : ''}><span class="ln"><b>${esc(c.title)}</b><span>${begun(c.begin)}</span></span></a>`).join('');
+  if (!L.hidden) L.innerHTML = route.page === 'student' ? (G()?.students || R.students).map(s => `<a class="it" href="${link('student', s)}" ${s === id ? 'aria-current="true"' : ''}><span class="ln"><b>${esc(nm(s))}</b></span></a>`).join('') : contests.slice().reverse().map(c => `<a class="it" href="${link('contest', c.id)}" ${c.id === (id || contests.at(-1).id) ? 'aria-current="true"' : ''}><span class="ln"><b>${esc(c.title)}</b><span>${c.locked ? '进行中' : begun(c.begin)}</span></span></a>`).join('');
   L.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 async function draw(keep) {
@@ -445,17 +457,19 @@ async function draw(keep) {
   try {
     R = await api('/api/roster' + (showNames ? '?names=1' : ''));
     if (mine !== turn) return;
-    const next = { group: R.groups.some(g => g.id === group) ? group : '', page: PAGES[page] ? page : 'home', args };
+    const next = { group: R.groups.some(g => g.id === group) ? group : '', page: PAGES[page] ? page : 'home', args }, own = R.me.mode !== 'teacher';
+    if (own) Object.assign(next, ME.allow(page));
     if (next.page !== 'class' || next.group !== route.group) { if (!pick.keep) { pick.students.clear(); pick.to = ''; pick.leave = null; pick.day = '' } }
     pick.keep = false; route = next;
     contests = R.contests;
     off.forEach(i => contests.some(c => c.id === i) || off.delete(i));
-    const html = await PAGES[route.page](...args);
+    const html = await (own && ME.pages[route.page] || PAGES[route.page])(...args);
     if (mine !== turn) return;
     nav();
     showDesk(html.desk === undefined ? null : html);
     $('out').innerHTML = html.desk !== undefined ? '<h1>题目</h1>' : (notice ? `<p class="warnb" role="status">${esc(notice)}</p>` : '') + html;
-    if ($('loop')) { const g = G(), f = g.kind === 'teach' ? lessonFive(await api('/api/lessons' + query())) : roundFive((await api('/api/round' + query())).round, g); if (mine !== turn) return; loop(f); window.onresize = () => loop(f) }
+    if (own) { const paint = await ME.paint(); if (mine !== turn) return; paint?.(); window.onresize = paint }
+    else if ($('loop')) { const g = G(), f = g.kind === 'teach' ? lessonFive(await api('/api/lessons' + query())) : roundFive((await api('/api/round' + query())).round, g); if (mine !== turn) return; loop(f); window.onresize = () => loop(f) }
     else if (route.page === 'student' && $('plot')) { const D = await api('/api/student' + scoped({ id: args[0] })); if (mine !== turn) return; plot(D); window.onresize = () => plot(D) } else window.onresize = null;
   } catch (e) {
     if (mine !== turn) return;
@@ -476,10 +490,10 @@ async function act(f) {
     $('out').scrollTop = 0;
   }
 }
-const aims = async student => student ? (await api('/api/goals' + query({ student }))).chosen : (await api('/api/events')).goals[route.group] || [];
+const aims = async student => student ? (await api('/api/goals' + query({ student }))).chosen : (await api('/api/events')).goals[self() ? 'me' : route.group] || [];
 const setAims = async (s, f) => { await api('/api/goals', { group: route.group, student: s, events: f(await aims(s)) }); draw(true) };
 const DO = {
-  ...WORK.do,
+  ...WORK.do, ...ME.do,
   again: () => draw(), all: () => { const g = G(), L = g ? g.students : R.students, on = L.every(s => pick.students.has(s)); L.forEach(s => pick.students[on ? 'delete' : 'add'](s)); draw(true) },
   join() { const to = route.group; Object.assign(pick, { to, leave: '', day: '', keep: true }); pick.students.clear(); location.hash = '#all/class' },
   adjust(d) { Object.assign(pick, { to: '', leave: null, day: '', keep: true }); pick.students.clear(); pick.students.add(d.s); location.hash = (G()?.students.includes(d.s) ? '#' + route.group : '#all') + '/class' },
@@ -503,7 +517,7 @@ const DO = {
   async confirm(d) { await api('/api/contest/topics', { contest: d.id, all: true }); draw(true) },
 };
 const CHANGE = {
-  ...WORK.change,
+  ...WORK.change, ...ME.change,
   group: t => switchGroup(t.value), names: t => { showNames = t.checked; draw(true) },
   leave: t => { pick.leave = t.value; if (pick.to === t.value || !t.value && pick.to === 'out') pick.to = ''; draw(true) }, to: t => { pick.to = t.value; draw(true) }, day: t => { if (t.value) { pick.day = t.value; draw(true) } },
   category: t => { find.category = t.value; $('found').innerHTML = eventRows(PAGES.events.data) }, archived: t => { find.archived = t.checked; $('found').innerHTML = eventRows(PAGES.events.data) },
@@ -513,7 +527,7 @@ const CHANGE = {
   'goal-add': (t, d) => t.value && setAims(d.s, L => [...L, t.value]), award: async (t, d) => { await api('/api/goals', { group: route.group, student: d.s, event: d.id, award: t.value }); draw(true) },
 };
 const FORM = {
-  ...WORK.form,
+  ...WORK.form, ...ME.form,
   async group(v) { const r = await api('/api/roster/group', v); location.hash = `#${r.group.id}/class` },
   async lessons(v) { await api('/api/lesson/add', { group: route.group, ...v }); go('home') },
   async lesson(v, d) { await api('/api/lesson/save', { group: route.group, id: d.id, fields: v }); say('已保存') },
@@ -535,7 +549,7 @@ addEventListener('change', e => {
   const t = e.target, d = t.dataset;
   if (d.sel) { pick.students[t.checked ? 'add' : 'delete'](d.sel); draw(true) }
   else if (d.example) act(async () => { await api('/api/lesson/save', { group: route.group, id: d.id, fields: { examples: [...document.querySelectorAll('[data-example]:checked')].map(x => x.dataset.example) } }); draw(true) });
-  else if (d.count) { if (t.checked) off.delete(d.count); else if (off.size < contests.length - 1) off.add(d.count); else { t.checked = true; return } draw(true).then(() => { const k = document.querySelector('.pk'); if (k) k.open = true }) }
+  else if (d.count) { if (t.checked) off.delete(d.count); else if (off.size < counted().length - 1) off.add(d.count); else { t.checked = true; return } draw(true).then(() => { const k = document.querySelector('.pk'); if (k) k.open = true }) }
   else if (CHANGE[d.change]) act(() => CHANGE[d.change](t, d));
 });
 addEventListener('input', e => { if (e.target.id === 'find') { find.text = e.target.value; $('found').innerHTML = eventRows(PAGES.events.data) } });

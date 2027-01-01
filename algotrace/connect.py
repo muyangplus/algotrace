@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import classroom, hoj
+from . import classroom, hoj, personal
 from .anonymize import clean, extension
 from .hoj_client import HojClient, HojError, parse_url
 from .hydro_export import ExportError
@@ -65,15 +65,39 @@ def numbering(people, root, site):
     return add, every
 
 
+def only_mine(client, raw):
+    """个人使用：榜单只留自己那一行，其余的算成平均和名次就丢掉。-> 全体的情况"""
+    if not raw["submissions"]:
+        raise HojError("你在这场比赛里还没有提交过。", final=True)
+    uid = raw["submissions"][0]["uid"]
+    if not any(r["uid"] == uid for r in raw["rank"]):
+        raise HojError("榜单上没有你的成绩。比赛的创建者和管理员不进榜单。", final=True)
+    found = hoj.overall(raw, uid)
+    raw["rank"] = [r for r in raw["rank"] if r["uid"] == uid]
+    return found
+
+
 def sync(client, cid, folder, page, say=print, root=None):
     """取一遍数据写进 folder。学生一律用 S1、S2……；姓名对照只写在 private/ 里。
 
-    root 是存放多场比赛的文件夹，给出时编号与其他比赛一致。
+    root 是存放多场比赛的文件夹，给出时编号与其他比赛一致。root 设为“我自己用”时，只取和保存自己的。
+    比赛没结束、账号又不能管理这场比赛时，不取代码、题面和标签，结束后再取一次才有。
     """
-    raw = client.contest(cid)
+    me = personal.Me(root) if root else None
+    mine = bool(me and me.on)
+    raw = client.contest(cid, mine)
+    everyone = None
+    if mine:
+        everyone = only_mine(client, raw)
+        me.use(client.base, raw["submissions"][0]["uid"], raw["rank"][0].get("username"))
+        me.save()
+    ended = hoj.ended(raw["contest"])
+    locked = not ended and not client.manages(raw["contest"])
     private = folder / "private"
     people = load(private / "names.json")
     add, every = numbering(people, root, classroom.site(folder))
+    if mine:
+        every.same((classroom.site(folder), str(raw["submissions"][0]["uid"])))
     for s in raw["submissions"]:
         add(s["uid"])
     names = {(raw["contest"] or {}).get("author")}
@@ -86,10 +110,9 @@ def sync(client, cid, folder, page, say=print, root=None):
     if every:
         every.save()
 
-    # 比赛结束前 HOJ 不给标签，所以结束后再取一次
+    # 结束后再取一次标签。有的版本比赛里只在结束前给标签，结束后是空的，就到公开题库里找，还没有就留着以前取到的
     texts, tags = {}, load(folder / "problems" / "tags.json")
-    ended = hoj.moment(raw["contest"]["endTime"]) <= time.time()
-    for p in raw["problems"]:
+    for p in raw["problems"] if not locked else ():
         label = re.sub(r"\W", "_", p["displayId"])
         path = folder / "problems" / f"{label}.md"
         old = tags.get(label)
@@ -97,7 +120,8 @@ def sync(client, cid, folder, page, say=print, root=None):
             detail = client.problem(cid, p["displayId"])
             if not path.exists():
                 dump(path, statement(detail))
-            tags[label] = {"tags": detail.get("tags") or [], "final": ended, "problemId": detail.get("problemId")}
+            found = detail.get("tags") or ended and detail.get("problemId") and client.public_tags(detail["problemId"]) or (old or {}).get("tags")
+            tags[label] = {"tags": found or [], "final": ended, "problemId": detail.get("problemId")}
             dump(folder / "problems" / "tags.json", tags)
         texts[p["displayId"]] = path.read_text("utf-8")
 
@@ -110,7 +134,7 @@ def sync(client, cid, folder, page, say=print, root=None):
         count[key] = count.get(key, 0) + 1
         sub = {"uid": who, **{k: s.get(k) for k in SUBMISSION}}
         subs.append(sub)
-        if s["uid"] in ranked:
+        if s["uid"] in ranked and not locked:
             label = re.sub(r"\W", "_", s["displayId"])
             wanted.append((sub, f"{who}-{label}-{count[key]}.{extension(s.get('language')) or 'txt'}"))
 
@@ -129,7 +153,7 @@ def sync(client, cid, folder, page, say=print, root=None):
     }
     # 成绩和图先写出来，代码慢慢取
     s, board, cells, notes = hoj.read(data)
-    trace = build(s, board, False, cells, notes)
+    trace = {**build(s, board, False, cells, notes), "locked": locked, **({"overall": everyone} if mine else {})}
     dump(folder / "trace.json", trace)
     dump(folder / "report.html", page(trace))
     save()
@@ -158,18 +182,22 @@ def sync(client, cid, folder, page, say=print, root=None):
         dump(private / "state.json", state)
         (held if reasons else new).append(file)
     save()
+    if locked:
+        say("比赛还没有结束，这个账号也不能管理它，所以没有取代码、题面和标签。结束后再取一次。")
+        return {"new": new, "held": held, "denied": denied, "failed": failed, "trace": trace}
     say(f"新取得 {len(new)} 份代码" + (f"，{len(failed)} 份没有取到" if failed else ""))
     if denied:
-        say(f"注意：{denied} 份代码没有权限读取。HOJ 只让比赛创建者、超级管理员和团队管理员看比赛代码。")
+        say(f"注意：{denied} 份代码站点不让查看。" if mine else f"注意：{denied} 份代码没有权限读取。HOJ 只让比赛创建者、超级管理员和团队管理员看比赛代码。")
     if held:
         say(f"注意：{len(held)} 份代码拿不准有没有身份信息，放在 private/check 里，请你看过再决定：{'、'.join(held)}")
     return {"new": new, "held": held, "denied": denied, "failed": failed, "trace": trace}
 
 
-def logger(path):
+def logger(path, show=True):
     """返回一个 print：同时记到日志文件，出问题时好查。消息里没有密码、令牌和姓名。"""
     def say(text):
-        print(text, flush=True)
+        if show:
+            print(text, flush=True)
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
@@ -224,7 +252,7 @@ def main(argv, page):
                     sys.exit(1)
             if args.once or input("按回车再取一次，输入 q 退出：").strip().lower() == "q":
                 return
-    except (HojError, ExportError) as e:
+    except (HojError, ExportError, classroom.ClassroomError) as e:
         sys.exit(f"[错误] {e}")
     except (KeyboardInterrupt, EOFError):
         print()

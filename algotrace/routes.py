@@ -1,5 +1,5 @@
 """网页用的接口：把各模块的结果整理成页面要的样子。计算都在 stats、events 和 roster 里，这里不另算。"""
-from . import classroom, lessons, plans, stats
+from . import classroom, lessons, personal, plans, stats
 from .classroom import ClassroomError, Topics
 from .events import SCORING, TEMPLATES, Events, compare, estimate, examples, training
 from .roster import KINDS, Roster
@@ -13,6 +13,8 @@ def register(web):
 def scope(web, query):
     """一个班级或分组的比赛和学生；没有选就是全部。contests 是只计入哪些比赛，用逗号隔开。"""
     data = classroom.load(web.root)
+    if personal.Me(web.root).on:        # 没结束的比赛先不计入
+        data["contests"] = [c for c in data["contests"] if not c["locked"] or c["id"] == query.get("id")]
     only = set(filter(None, query.get("contests", "").split(",")))
     contests = [c for c in data["contests"] if not only or c["id"] in only]
     group = query.get("group") or None
@@ -28,7 +30,7 @@ def head(c):
 
 
 def pending(contests):
-    return [{**head(c), "count": n} for c in contests if (n := sum(not p["ok"] for p in c["problems"]))]
+    return [{**head(c), "count": n} for c in contests if not c["locked"] and (n := sum(not p["ok"] for p in c["problems"]))]
 
 
 def student_of(people, who):
@@ -63,10 +65,10 @@ def roster_routes(web):
     def show(query):
         roster, people, today = Roster(root), classroom.register(root), web.today()
         last = roster.changes[-1] if roster.changes else None
-        return {"today": today, "kinds": KINDS, "students": [p["id"] for p in people.list],
+        return {"today": today, "me": personal.brief(root), "kinds": KINDS, "students": [p["id"] for p in people.list],
                 "names": classroom.names(root, people) if query.get("names") == "1" else {},
                 "groups": [{**g, "students": roster.at(g["id"], today)} for g in roster.groups],
-                "contests": [head({"id": f.name, **t}) for t, f in classroom.traces(root)],
+                "contests": [{**head({"id": f.name, **t}), **({"locked": True} if t.get("locked") else {})} for t, f in classroom.traces(root)],
                 "members": roster.history(), "undo": last and {"id": last["id"], "text": last["text"]}}
 
     @web.route("POST", "/api/roster/group")
@@ -159,7 +161,7 @@ def track_routes(web):
         if not c:
             raise ClassroomError("没有这场比赛")
         people = stats.everyone(c)
-        return {**head(c), "rule": c["rule"], "problems": [{**p, "average": stats.mean(stats.rates(c, [p]))} for p in c["problems"]],
+        return {**head(c), "rule": c["rule"], "locked": c["locked"], "end": c["end"], "overall": {k: v for k, v in c.get("overall", {}).items() if k != "average"}, "problems": [{**p, "average": stats.mean(stats.rates(c, [p]))} for p in c["problems"]],
                 "average": stats.rate(c), "mismatches": c["mismatches"],
                 # 没有提交是 null，交了还没评测是 false
                 "students": sorted(({"id": x, "cells": [c["scores"][x].get(p["label"], False) for p in c["problems"]], "rate": stats.rate(c, x), "rank": stats.rank(c, x)} for x in people),
@@ -171,7 +173,10 @@ def track_routes(web):
         folder = web.root / str(v.get("contest"))
         if folder.name not in {c.name for _, c in classroom.traces(web.root)} or folder.parent != web.root:
             raise ClassroomError("没有这场比赛")
-        labels = [p["label"] for t, f in classroom.traces(web.root) if f.name == folder.name for p in t["problems"]]
+        trace = next(t for t, f in classroom.traces(web.root) if f.name == folder.name)
+        if trace.get("locked"):
+            raise ClassroomError("比赛结束后才能填写知识点")
+        labels = [p["label"] for p in trace["problems"]]
         known = Topics(web.root)
         if v.get("all"):
             for x in labels:
@@ -197,7 +202,7 @@ def event_routes(web):
     @web.route("GET", "/api/events")
     def show(query):
         events, roster = Events(root), Roster(root)
-        name = {g["id"]: g["name"] for g in roster.groups}
+        name = {personal.GROUP: "我", **{g["id"]: g["name"] for g in roster.groups}}
         used = {}
         for key, chosen in events.goals.items():
             group, _, student = key.partition("/")
@@ -218,7 +223,7 @@ def event_routes(web):
         events = Events(root)
         e = events.get(query.get("id"))
         contests, people = scope(web, query)
-        who = student_of(people, query["student"]) if query.get("student") else None
+        who = student_of(people, query["student"]) if query.get("student") else personal.who(root)
         return {"event": e, "people": people, "compare": compare(e, contests, who), "estimate": estimate(e, contests, who),
                 "training": training(e, contests, who)}
 
@@ -254,6 +259,8 @@ def event_routes(web):
         return {"ok": True}
 
     def place(v):
+        if personal.Me(root).on:        # 自己用时没有班级，目标记在自己名下
+            return personal.GROUP, None
         group = Roster(root).group(v.get("group"))["id"]
         who = v.get("student") or None
         if who:
@@ -264,6 +271,7 @@ def event_routes(web):
     def goals(query):
         """一个班级或分组里每名学生离主要目标多远；给出 student 就列出他的每个目标。"""
         events, (group, who) = Events(root), place(query)
+        who = who or personal.who(root)
         contests, people = scope(web, query)
 
         def one(student, eid):
@@ -279,8 +287,8 @@ def event_routes(web):
     @web.route("POST", "/api/goals")
     def choose(v):
         events, (group, who) = Events(root), place(v)
-        if v.get("award") and who:
-            events.want(group, who, v.get("event"), v["award"])
+        if v.get("award") and (who or personal.who(root)):
+            events.want(group, who or personal.who(root), v.get("event"), v["award"])
         else:
             events.choose(group, v.get("events"), who)
         events.save()

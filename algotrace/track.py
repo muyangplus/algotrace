@@ -5,7 +5,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from . import claude_api, claude_cli, classroom, stats
+from . import claude_api, claude_cli, classroom, personal, stats
 from .classroom import CLAUDE, ClassroomError, Topics
 from .claude_cli import ClaudeError
 from .plans import merge_students
@@ -23,7 +23,7 @@ def points(x):
 
 
 def pending(contests):
-    return [(c, p) for c in contests for p in c["problems"] if not p["ok"]]
+    return [(c, p) for c in contests for p in c["problems"] if not p["ok"] and not c["locked"]]
 
 
 def guess(root, contests, ask, model, say=print):
@@ -99,7 +99,7 @@ def main(argv):
         data = classroom.load(root, args.contest)
         if not data["contests"]:
             sys.exit(f"[错误] {root} 里没有比赛，请先用 connect 取得。")
-        topics, changed = Topics(root), False
+        topics, changed, mine = Topics(root), False, personal.who(root)
         if args.same:
             people = classroom.register(root)
             people.merge(*args.same, classroom.load(root)["contests"])
@@ -127,6 +127,9 @@ def main(argv):
             changed = True
         if changed:
             data = classroom.load(root, args.contest)
+        if mine:
+            args.student = mine
+            data["contests"] = [c for c in data["contests"] if not c["locked"]]
         if args.student and args.student not in data["people"]:
             raise ClassroomError(f"这些比赛里没有学生 {args.student}")
         if args.group:
