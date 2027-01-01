@@ -1,8 +1,14 @@
 # 与算砚联动
 
-本文说明怎样使用[算砚 AlgoHone](https://github.com/muyangplus/algohone) 里已有的题目资料，以及怎样按弱点请算砚组卷。
+本文说明怎样使用[算砚 AlgoHone](https://github.com/muyangplus/algohone) 里已有的题目资料，以及怎样请算砚按弱点组卷、发布题目和创建比赛。
 
 先用 [`connect`](getting-data.md#登录-hoj) 取得比赛。以下示例假设算砚的题目放在 `D:\题目`。算迹不修改这个文件夹里的文件。
+
+算砚没有安装时，只是少了组卷、发布题目和创建比赛，其他功能照常使用。查看装了没有、各能做什么：
+
+```bash
+python -m algotrace plugins
+```
 
 ## 使用题目资料
 
@@ -21,7 +27,13 @@ python -m algotrace algohone link D:\题目
 
 ## 按弱点组卷
 
-这一步由算砚选题，要先安装算砚和 Node.js 20 或更高版本：
+这一步由算砚选题。这一步和后面两步要先安装 Node.js 20 或更高版本，再安装算砚：
+
+```bash
+npm install -g @muyangplus/algohone
+```
+
+然后运行：
 
 ```bash
 python -m algotrace algohone pick D:\题目 --student S3         # 按一名学生的弱点，只看结果
@@ -32,3 +44,43 @@ python -m algotrace algohone pick D:\题目 --save "贪心补弱"    # 按全体
 
 - 只选题面、标程和数据齐全的题。题目不够时会说明差几道，不保存比赛计划。
 - 默认不选其他比赛计划用过的题，加 `--repeat` 允许。
+
+## 发布题目
+
+算迹对 OJ 只读取，不写入。发布题目和创建比赛都交给算砚做，用的是算砚里的站点连接，与在算砚的面板里操作相同。
+
+先添加站点连接，已经在算砚里加过的可以直接用：
+
+```bash
+python -m algotrace algohone sites D:\题目                    # 查看已有的连接
+python -m algotrace algohone sites D:\题目 --add school --kind hoj --base https://oj.example.com --user teacher
+```
+
+再发布，题目写它在文件夹里的位置：
+
+```bash
+python -m algotrace algohone publish D:\题目 贪心/apple 贪心/pear --site school --pid P1001 --pid P1002
+```
+
+1. 先全部预演，有一道通不过就都不发布。预演不连接 OJ，所以题号在 OJ 上已经有了，要到发布时才会发现；这时会停下，不会覆盖原来的题。
+2. 列出站点、题目和题号，输入 `y` 才继续。
+3. 算砚没有保存登录时输入密码。密码只交给算砚登录，算迹不保存。
+
+题目默认先隐藏，加 `--visible` 直接公开。发布到 HOJ 的团队用 `--team 编号`。
+
+## 创建比赛
+
+比赛的题目来自算砚的比赛计划，可以用上面的 `pick --save` 得到，也可以在算砚里组卷。题目要先发布到同一个站点。
+
+```bash
+python -m algotrace algohone contest D:\题目 贪心补弱 --site school --start 2027-03-01T08:30 --hours 3.5 --rule oi
+```
+
+同样先预演，列出时间、赛制和题目，输入 `y` 才创建。开始时间按你电脑的时区。
+
+| 站点 | 赛制 | 创建比赛需要的权限 |
+|---|---|---|
+| Hydro | `oi`、`ioi`、`acm` | 域中的“创建比赛”权限 |
+| HOJ | `oi`、`acm` | 全站比赛要超级管理员、管理员或题目管理员；团队比赛要团队管理员 |
+
+QDUOJ、UOJ 和 DOMjudge 也由算砚支持，算迹没有测试过。算衡（原 SyncOJ）的场次要在它的后台创建。

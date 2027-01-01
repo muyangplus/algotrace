@@ -3,7 +3,6 @@ import io
 import json
 import os
 import subprocess
-from pathlib import Path
 from unittest import mock
 
 from algotrace import algohone, classroom
