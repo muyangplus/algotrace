@@ -23,6 +23,10 @@ def html(data, note=""):
 
 
 def main():
+    # Windows 上输出交给管道或别的程序时，默认编码可能写不出中文
+    for out in (sys.stdout, sys.stderr):
+        if not out.isatty() and hasattr(out, "reconfigure"):
+            out.reconfigure(encoding="utf-8")
     if sys.argv[1:2] == ["connect"]:
         return connect.main(sys.argv[2:], html)
     if sys.argv[1:2] == ["review"]:

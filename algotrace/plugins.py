@@ -12,7 +12,7 @@ from . import algohone_service
 CATALOG = (
     {"id": "hoj", "name": "HOJ", "can": {"fetch": "登录后取得比赛"}},
     {"id": "hydro", "name": "Hydro", "can": {"import": "导入下载的比赛文件"}},
-    {"id": "algohone", "name": "算砚 AlgoHone", "page": "出题、验题、造数据", "probe": algohone_service.version, "since": (0, 9, 0),
+    {"id": "algohone", "name": "算砚 AlgoHone", "page": "出题、验题、造数据", "probe": algohone_service.version, "since": (0, 8, 0),
      "always": {"link": "使用题目资料"}, "can": {"pick": "按弱点组卷", "publish": "发布题目", "contest": "创建比赛"},
      "help": "安装 Node.js 20 或更高版本，再运行 " + algohone_service.INSTALL},
     {"id": "algogauge", "name": "算衡 AlgoGauge（原 SyncOJ）", "can": {"exam": "取得模拟考的成绩和代码"}, "ready": False,

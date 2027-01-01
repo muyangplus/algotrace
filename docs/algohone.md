@@ -33,6 +33,8 @@ python -m algotrace algohone link D:\题目
 npm install -g @muyangplus/algohone
 ```
 
+要 0.8.0 或更高版本。
+
 然后运行：
 
 ```bash
