@@ -12,6 +12,10 @@ cd algotrace
 python -m algotrace --version
 ```
 
+不用 Git 时，在[发布页](https://github.com/muyangplus/algotrace/releases/latest)下载 Source code (zip)，解压后在那个文件夹里运行同样的 `python` 命令。
+
+`git clone` 取得的是最新的 `main`，可能含有还没有发布的改动。只想用发布的版本，就用上面的压缩包。
+
 Windows 上没有 `python` 命令时，把命令里的 `python` 换成 `py -3`。
 
 有些功能还需要别的程序，用到时再装：
@@ -31,6 +35,8 @@ python -m algotrace --version
 ```
 
 更新前看一下[更新日志](../CHANGELOG.md)，每个版本的“升级须知”写明要注意什么。更新不会改动 `data/` 里的数据。
+
+用压缩包安装的，下载新版本的压缩包，解压到新的文件夹，再把旧文件夹里的 `data/` 复制过去。
 
 `git pull` 提示本地有改动时，说明你改过程序文件。先用 `git stash` 收起自己的改动，更新后再用 `git stash pop` 放回来。
 
