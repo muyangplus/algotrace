@@ -118,6 +118,6 @@ class Algohone(Base):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             algohone.main(["link", str(self.bank), "--data", str(self.data)])
-        self.assertIn("对应上 1 道题，共 3 道", out.getvalue())
+        self.assertIn("已对应 1 道题，共 3 道", out.getvalue())
         with self.assertRaises(SystemExit):
             algohone.main(["pick", str(self.bank), "--data", str(self.data), "--difficulty", "x"])

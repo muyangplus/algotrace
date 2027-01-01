@@ -67,7 +67,7 @@ class Install(Base):
         self.assertEqual(algohone_service.environment()["AHO_NO_UPDATE"], "1")
         self.assertIn("已经是最新", self.quiet(setup.install))
         self.release("0.9.0", registry=1)
-        self.assertIn("从国内镜像", self.quiet(setup.install))
+        self.assertIn("使用国内镜像", self.quiet(setup.install))
         self.assertEqual([p.name for p in (self.place / "algohone").iterdir()], ["0.9.0"])
         self.assertTrue(setup.uninstall())
         self.assertEqual(list(self.place.iterdir()), [])
@@ -117,7 +117,7 @@ class Install(Base):
         entry = next(p for p in plugins.CATALOG if p["id"] == "algohone")
         found = plugins.status([{**entry, "probe": lambda: "0.10.0"}])[0]
         self.assertEqual((found["installable"], found["own"], found["ready"]), (True, "0.8.0", True))
-        self.assertIn("都还在", self.quiet(plugins.main, ["uninstall", "algohone"]))
+        self.assertIn("均已保留", self.quiet(plugins.main, ["uninstall", "algohone"]))
 
 
 class Fetch(Base):
@@ -131,7 +131,7 @@ class Fetch(Base):
             return Answer(b"ok" if "good" in req.full_url else b"o")
         with mock.patch.object(setup.request, "urlopen", opened), mock.patch.object(setup.time, "sleep"):
             self.assertEqual(setup.fetch(["https://bad/x", "https://good/x"]), (b"ok", "https://good/x"))
-            with self.assertRaisesRegex(ClassroomError, "(?s)没有改动.*bad：断网.*half：没有下载完整"):
+            with self.assertRaisesRegex(ClassroomError, "(?s)未改动.*bad：断网.*half：下载不完整"):
                 setup.fetch(["https://bad/x", "https://half/x"])
             answers = iter([OSError("断网"), OSError("断网"), Answer(b"ok")])      # 都断过一次，第二轮成功
             with mock.patch.object(setup.request, "urlopen", side_effect=answers):

@@ -42,7 +42,7 @@ def read(path, default):
     try:
         return json.loads(path.read_text("utf-8"))
     except ValueError:
-        raise ClassroomError(f"{path} 的内容坏了，读不出来。请从备份恢复，或者改好它") from None
+        raise ClassroomError(f"{path} 已损坏，无法读取。请从备份恢复，或手动修正") from None
 
 
 CACHE = {}      # 路径 -> (改动时间、大小和文件编号, 读出的结果)
@@ -101,7 +101,7 @@ class People:
         for p in self.list:
             if p["id"] == who:
                 return p
-        raise ClassroomError(f"没有学生 {who}")
+        raise ClassroomError(f"未找到学生 {who}")
 
     def merge(self, keep, other, contests=()):
         """把 other 的账号并给 keep。两人同场参加过，就不可能是同一个人。"""
@@ -119,7 +119,7 @@ class People:
         """撤销合并：把一个账号分出来，给新的编号。"""
         p = self.find(who)
         if account not in p["accounts"] or len(p["accounts"]) < 2:
-            raise ClassroomError("这名学生没有可以分开的账号")
+            raise ClassroomError("该学生没有可拆分的账号")
         fresh = self.new()
         p["accounts"].remove(account)
         self.list.append({"id": fresh, "accounts": [account]})
@@ -217,7 +217,7 @@ class Topics:
     def set(self, folder, label, topics, difficulty=None, source=TEACHER, ok=True):
         found = [topic(t) for t in topics]
         if None in found:
-            raise ClassroomError(f"不认识的知识点：{topics[found.index(None)]}")
+            raise ClassroomError(f"无法识别的知识点：{topics[found.index(None)]}")
         if difficulty is not None and not 1 <= difficulty <= 10:
             raise ClassroomError("难度应在 1 到 10 之间")
         self.data[f"{folder.name}/{safe(label)}"] = {
@@ -226,7 +226,7 @@ class Topics:
     def confirm(self, folder, label):
         t = self.get(folder, label)
         if not t["topics"]:
-            raise ClassroomError("这道题还没有知识点")
+            raise ClassroomError("该题目未填写知识点")
         self.data[f"{folder.name}/{safe(label)}"] = {**t, "ok": True}
 
     def save(self):

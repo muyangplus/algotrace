@@ -151,7 +151,7 @@ class AlgoGaugeTest(unittest.TestCase):
         self.assertEqual((one["problems"]["2"]["score"], trace["checked"]), (0, 2))
         self.assertEqual([m["pid"] for m in trace["mismatches"]], [2])      # 版本 50 分，成绩表 0 分
         self.assertIsNone(two["problems"]["1"]["score"])        # 没有分数不是 0 分
-        self.assertIn("1 份代码还没有分数", out)
+        self.assertIn("1 份代码未评测", out)
         self.assertIn("sum、sort 的题面", out)
         # 没评测过的中间版本不取；GBK 认得出；注释里的姓名去掉
         self.assertEqual(sorted(p.name for p in (folder / "code").iterdir()),
@@ -163,7 +163,7 @@ class AlgoGaugeTest(unittest.TestCase):
                 if "private" not in path.parts:
                     self.assertNotIn("张三", text)
                     self.assertNotIn("S001", text)
-        with self.assertRaisesRegex(ReviewError, "没有题面"):
+        with self.assertRaisesRegex(ReviewError, "缺少题面"):
             statement_of(folder, "sum")
 
         Fake.seen = []                                          # 再取一次不重复下载
@@ -188,7 +188,7 @@ class AlgoGaugeTest(unittest.TestCase):
         self.fetch(1)
         folder, out = self.fetch(2)
         self.assertIn("1 个考号", out)
-        self.assertIn("考试还没有结束", out)
+        self.assertIn("考试未结束", out)
         names = json.loads((folder / "private" / "names.json").read_text("utf-8"))
         self.assertEqual({k: v["id"] for k, v in names.items()}, {"S001": "S1", "S002@2": "S3"})
         self.assertEqual(json.loads((self.fetch(2)[0] / "private" / "names.json").read_text("utf-8")), names)
@@ -197,7 +197,7 @@ class AlgoGaugeTest(unittest.TestCase):
         Fake.gone = {13}
         with mock.patch.dict(CODES, {14: b"broken"}):
             folder, out = self.fetch(1)
-        self.assertIn("2 份代码取不到或内容不完整", out)
+        self.assertIn("2 份代码取得失败或内容不完整", out)
         Fake.gone = set()
         self.assertIn("新取得 2 份", self.fetch(1)[1])
 
@@ -218,20 +218,20 @@ class AlgoGaugeTest(unittest.TestCase):
         begin, end = (timeline.timestamp(plan[k]) for k in ("starts_at", "ends_at"))
         self.assertEqual((time.strftime("%Y-%m-%d %H:%M", time.localtime(begin)), end - begin), ("2099-03-01 08:30", 9000))
         self.assertEqual((plan["name"], plan["status"], code), ("周测", "draft", None))
-        with self.assertRaisesRegex(SystemExit, "没有再建"):        # 不会重复建
+        with self.assertRaisesRegex(SystemExit, "未重复新建"):        # 不会重复建
             self.new("y")
-        self.assertIn("已经有同名", self.new("n", name="模拟考 1"))
-        for more, why in (({"start": "2020-01-01T08:00"}, "已经过了"), ({"start": "明天"}, "写成"), ({"name": " "}, "名称")):
+        self.assertIn("已有同名", self.new("n", name="模拟考 1"))
+        for more, why in (({"start": "2020-01-01T08:00"}, "不能早于"), ({"start": "明天"}, "格式应为"), ({"name": " "}, "名称")):
             with self.assertRaisesRegex(SystemExit, why):
                 self.new(**more)
-        for Fake.permissions, why in ((["read_results"], "没有新建场次的权限"), (None, "还不能用令牌新建场次")):
+        for Fake.permissions, why in ((["read_results"], "无新建场次的权限"), (None, "不支持用令牌新建场次")):
             with self.assertRaisesRegex(SystemExit, why):
                 self.new("y", name="另一场")
         self.assertEqual(len(Fake.made), 1)
 
     def test_server_asks_to_confirm(self):
         Fake.asks = [("c1", "confirmation_required"), ("c2", "confirmation_changed")]
-        self.assertIn("请重新看一遍", self.new("y", "y", "y"))      # 每次都重新问人
+        self.assertIn("请重新核对", self.new("y", "y", "y"))      # 每次都重新问人
         self.assertEqual(Fake.made[0][1], "c2")
         Fake.asks = [("c3", "confirmation_required")]
         self.assertIn("已取消", self.new("y", "n", name="另一场"))
@@ -244,14 +244,14 @@ class AlgoGaugeTest(unittest.TestCase):
             ["删除场次", "场次 1 个：m1", "考号 60 个：S1、S2 等", "代码：3", "状态改为进行中", "输入的名称：m1", "new：[1]"])
 
     def test_errors(self):
-        for argv, token, text in ((("list", self.url), "bad", "令牌不对"), (("list", self.url), "old", "已经过期"),
-                                  (("list", "10.0.0.5"), TOKEN, "请填写"), (("list", "http://127.0.0.1:1"), TOKEN, "连不上"),
-                                  (("list", self.url), "中文", "令牌里有"),
-                                  (("fetch", self.url, "9", "--out", str(self.root)), TOKEN, "没有场次 9")):
+        for argv, token, text in ((("list", self.url), "bad", "令牌无效"), (("list", self.url), "old", "已过期"),
+                                  (("list", "10.0.0.5"), TOKEN, "请填写"), (("list", "http://127.0.0.1:1"), TOKEN, "无法连接"),
+                                  (("list", self.url), "中文", "令牌不能包含"),
+                                  (("fetch", self.url, "9", "--out", str(self.root)), TOKEN, "未找到场次 9")):
             with self.subTest(text), self.assertRaisesRegex(SystemExit, text):
                 self.run_main(*argv, token=token)
         Fake.integration = False
-        with self.assertRaisesRegex(SystemExit, "版本太旧"):
+        with self.assertRaisesRegex(SystemExit, "版本过低"):
             self.run_main("list", self.url)
 
     def test_address(self):

@@ -18,7 +18,7 @@ Result = namedtuple("Result", "status out ms")      # status: OK TLE MLE RE OLE
 OUTPUT = 16 << 20
 
 RISKY = [
-    (r"\b(?:system|_?popen|_?w?exec[lv]p?e?|_?spawn[lv]p?e?|fork|vfork|WinExec|ShellExecute\w*|CreateProcess\w*|LoadLibrary\w*|dlopen|syscall)\s*\(", "启动别的程序"),
+    (r"\b(?:system|_?popen|_?w?exec[lv]p?e?|_?spawn[lv]p?e?|fork|vfork|WinExec|ShellExecute\w*|CreateProcess\w*|LoadLibrary\w*|dlopen|syscall)\s*\(", "启动其他程序"),
     (r"#\s*include\s*<(?:windows|winsock2?|ws2tcpip|wininet|sys/socket|netinet/\w+|arpa/inet|netdb|dlfcn|sys/ptrace)\.h>", "联网或调用系统接口"),
     (r"\b(?:__?asm__?|asm)\b", "内嵌汇编"),
     (r"\b(?:fopen|_?w?fopen_s|freopen(?:_s)?|creat|ifstream|ofstream|fstream|basic_\w*fstream)\b|#\s*include\s*<(?:filesystem|experimental/filesystem|fcntl\.h)>", "读写文件"),
@@ -72,7 +72,7 @@ if WINDOWS:
         ui = w.DWORD(0xFF)
         if not (job and _k.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
                 and _k.SetInformationJobObject(job, 4, ctypes.byref(ui), ctypes.sizeof(ui))):
-            raise OSError(ctypes.get_last_error(), "不能限制内存，已停止运行")
+            raise OSError(ctypes.get_last_error(), "无法限制内存，已停止运行")
         return job
 
     def _start(argv, stdin, cwd, mb, seconds):
@@ -83,7 +83,7 @@ if WINDOWS:
             p = subprocess.Popen(argv, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=cwd,
                                  env=_environment(), creationflags=0x4 | 0x08000000)
             if not _k.AssignProcessToJobObject(job, int(p._handle)):
-                raise OSError(ctypes.get_last_error(), "不能限制内存，已停止运行")
+                raise OSError(ctypes.get_last_error(), "无法限制内存，已停止运行")
             _resume(int(p._handle))
         except BaseException:
             if p:

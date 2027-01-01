@@ -77,9 +77,9 @@ def read_export(source):
         with zipfile.ZipFile(io.BytesIO(source) if isinstance(source, bytes) else source) as z:
             infos = [i for i in z.infolist() if not i.is_dir()]
     except zipfile.BadZipFile:
-        raise ExportError("这不是 zip 文件。没有权限或登录失效时，Hydro 返回的是网页，请核对下载到的内容。") from None
+        raise ExportError("该文件不是 zip 文件。无权限或登录失效时，Hydro 返回的是网页，请核对下载的内容。") from None
     if sum(i.file_size for i in infos) > MAX_TOTAL:
-        raise ExportError("导出包解压后超过 512 MB，没有读取。")
+        raise ExportError("导出包解压后超过 512 MB，未读取。")
     subs, unknown = {}, []
     for info in infos:
         sub = parse_name(info.filename)
@@ -88,7 +88,7 @@ def read_export(source):
         else:
             subs[sub.rid] = sub
     if infos and not subs:
-        raise ExportError("包里没有一个文件符合 Hydro 的命名，可能不是比赛提交导出包。")
+        raise ExportError("导出包中没有符合 Hydro 命名规则的文件，可能不是比赛提交导出包。")
     # 同一秒内的先后包里没有；用完整 rid 排，只保证每次结果一致
     return sorted(subs.values(), key=lambda s: (s.time, s.rid)), unknown
 

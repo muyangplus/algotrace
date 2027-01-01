@@ -33,7 +33,7 @@ def compile_cpp(code, folder):
         return exe, ""
     gxx = shutil.which("g++")
     if not gxx:
-        raise ReviewError("没有找到 g++，不能运行代码找反例。")
+        raise ReviewError("未找到 g++，无法运行代码寻找反例。")
     folder.mkdir(parents=True, exist_ok=True)
     src, tmp = exe.with_suffix(".cpp"), exe.with_suffix(".tmp.exe")
     src.write_text(code, "utf-8")
@@ -53,7 +53,7 @@ def compile_cpp(code, folder):
 def build(code, folder, whose):
     bad = risky(code)
     if bad:
-        return None, f"{whose}里有不在本机运行的用法：{'、'.join(bad)}"
+        return None, f"{whose}中含有不允许在本机运行的用法：{'、'.join(bad)}"
     return compile_cpp(code, folder)
 
 
@@ -115,13 +115,13 @@ def locked(folder):
 
 def check_open(folder):
     if locked(folder):
-        raise ReviewError("比赛还没有结束，不能讲评。结束后再取一次这场比赛的数据，就可以讲评了。")
+        raise ReviewError("比赛未结束，不能讲评。比赛结束后，请重新取得该比赛的数据。")
 
 
 def statement_of(folder, label):
     path = folder / "problems" / f"{label}.md"
     if not path.exists():
-        raise ReviewError(f"没有题面。请把题面存成 {path}")
+        raise ReviewError(f"缺少题面。请将题面保存为 {path}")
     return path.read_text("utf-8")
 
 
@@ -141,7 +141,7 @@ def prepare(folder, label, say=lambda s: None, model="opus", ask=ask):
     prompt = PREPARE_ASK.format(statement=statement, std=f"<reference>\n{std}\n</reference>\n" if std else "")
     problem, usd = "", 0
     for attempt in range(2):
-        say("正在备题：写对拍用的暴力解法和数据生成器" if not attempt else "备题没有通过核对，正在重写")
+        say("正在备题：生成暴力解法和数据生成器" if not attempt else "备题未通过核对，正在重新生成")
         text, usage = ask(PREPARE, prompt + problem, model=model, effort="medium")
         usd += usage.get("usd") or 0
         brute, gen = tag(text, "brute"), tag(text, "gen")
@@ -388,16 +388,16 @@ def _review(folder, name, on, model, effort, ask, pool):
     m = re.fullmatch(r"(S\d+)-(\w+)-(\d+)\.(\w+)", name)
     path = folder / "code" / name
     if not m or not path.is_file():
-        raise ReviewError("没有这份代码")
+        raise ReviewError("未找到该代码")
     if m[4] not in ("cpp", "c"):
-        raise ReviewError("现在只支持 C 和 C++ 代码")
+        raise ReviewError("目前仅支持 C 和 C++ 代码")
     label, code = m[2], path.read_text("utf-8")
     statement = statement_of(folder, label)
     prep = prepare(folder, label, lambda s: on("step", s), model, ask)
     lap("备题")
     std, data = given(folder, label)
     bin_ = folder / "prep" / "bin"
-    on("step", "正在运行代码，找最小的反例")
+    on("step", "正在运行代码，寻找最小反例")
     cache = {}
     before = examine(code, statement, prep, data, bin_, cache)
     lap("找到反例")
@@ -435,9 +435,9 @@ def _review(folder, name, on, model, effort, ask, pool):
             after = early[0][1].result()
         else:
             after = examine(fix, statement, prep, data, bin_, cache)
-        if passed(after, before) or attempt or after["error"].startswith("代码里有不在本机"):
+        if passed(after, before) or attempt or after["error"].startswith("代码中含有不允许在本机"):
             break
-        on("step", "改法没有通过验证，正在重改")
+        on("step", "改法未通过验证，正在重新修改")
         more, usage = ask(REVIEW, prompt + "\n<your_review>\n" + text + "\n</your_review>\n"
                           + REPAIR.format(facts=facts(after, prep["unique"])), model=model, effort=effort)
         usd += usage.get("usd") or 0
@@ -459,22 +459,22 @@ def verdict(r):
     """给教师看的验证说明。"""
     b, a = r["before"], r["after"]
     if b["error"]:
-        return b["error"] + "。讲评没有用程序核对，请人工检查。"
+        return b["error"] + "。讲评未经程序核对，请人工检查。"
     lines = []
     if r["unique"]:
-        lines.append(f"正确答案由{'暴力解法算出，暴力解法已与标程核对' if r['std'] else '按题意写的暴力解法算出，已用样例核对'}。")
-        lines.append(f"原代码在 {b['tests']} 组随机小数据里错 {b['bad']} 组。")
+        lines.append(f"正确输出由{'暴力解法算出，暴力解法已与标程核对' if r['std'] else '按题意编写的暴力解法算出，已用样例核对'}。")
+        lines.append(f"原代码在 {b['tests']} 组随机小数据中出错 {b['bad']} 组。")
     else:
-        lines.append("这题有多种正确输出，没有自动对拍，请人工检查。")
+        lines.append("该题有多种正确输出，未自动对拍，请人工检查。")
     if not a:
-        lines.append("没有取到改好的代码。")
+        lines.append("未取得改好的代码。")
     elif a["error"]:
-        lines.append("改好的代码没有运行：" + a["error"])
+        lines.append("改好的代码未运行：" + a["error"])
     else:
         big = f"，最大规模数据用时 {a['big'][1]} 毫秒" if a["big"] and a["big"][0] == "OK" else ""
-        lines.append(f"改好的代码{'通过了全部' if r['ok'] else '**没有全部通过**，请不要直接使用；共测'} {a['tests']} 组随机小数据{big}。没有提交到 OJ。")
+        lines.append(f"改好的代码{'通过了全部' if r['ok'] else '**未全部通过**，请勿直接使用；共测试'} {a['tests']} 组随机小数据{big}。未提交到 OJ。")
         if a["data"]:
-            lines.append(f"教师给的测试数据 {a['data']['count']} 组，改后没通过 {len(a['data']['failed'])} 组。")
+            lines.append(f"教师提供的测试数据 {a['data']['count']} 组，修改后未通过 {len(a['data']['failed'])} 组。")
     return "\n".join("- " + x for x in lines)
 
 
@@ -487,4 +487,4 @@ def markdown(r):
     diff = "\n".join(list(difflib.unified_diff(r["code"].splitlines(), r["fixed"].splitlines(), "原代码", "改后", lineterm="", n=2))) if r["fixed"] else ""
     if diff:
         text = replace_section(text, "改好的代码", f"```diff\n{diff}\n```\n\n完整代码：\n\n```cpp\n{r['fixed'].rstrip()}\n```")
-    return f"# 讲评 {Path(r['name']).stem}\n\n{text.rstrip()}\n\n## 给教师：怎样验证的\n\n{verdict(r)}\n"
+    return f"# 讲评 {Path(r['name']).stem}\n\n{text.rstrip()}\n\n## 教师参考：验证过程\n\n{verdict(r)}\n"

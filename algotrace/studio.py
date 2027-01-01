@@ -34,7 +34,7 @@ def listing(folder):
     items.sort(key=lambda x: (x["problem"], int(x["who"][1:]), x["no"]))
     used = {x["problem"] for x in items}
     problems = [{"id": re.sub(r"\W", "_", p["displayId"]), "title": p.get("displayTitle") or ""} for p in data["problems"]]
-    return {"title": data["contest"].get("title") or "比赛", "note": "学生用编号表示，姓名不显示，也不发给 Claude",
+    return {"title": data["contest"].get("title") or "比赛", "note": "学生以编号表示，姓名不显示，也不发送给 Claude",
             "problems": [p for p in problems if p["id"] in used], "items": items}
 
 
@@ -102,12 +102,12 @@ class ReviewHandler(LocalHandler):
             self.send(studio.list())
         elif path == "/api/get":
             r = studio.get((parse_qs(query).get("name") or [""])[0])
-            self.send(r) if r else self.send("没有这份代码", "text/plain", 404)
+            self.send(r) if r else self.send("未找到该代码", "text/plain", 404)
         elif path == "/api/engine":
             self.send({"engine": studio.way.engine, "key": bool(studio.way.key or os.environ.get("ANTHROPIC_API_KEY")),
                        "host": claude_api.host()})
         else:
-            self.send("没有这个页面", "text/plain", 404)
+            self.send("未找到该页面", "text/plain", 404)
 
     def review_post(self, studio, path, body):
         if path == "/api/engine" and body.get("engine") in ("cli", "api"):
@@ -117,11 +117,11 @@ class ReviewHandler(LocalHandler):
         elif path == "/api/review" and NAME.fullmatch(str(body.get("name"))):
             self.stream(studio, body["name"])
         else:
-            self.send("没有这个操作", "text/plain", 404)
+            self.send("未找到该操作", "text/plain", 404)
 
     def stream(self, studio, name):
         if not studio.way.lock.acquire(blocking=False):
-            return self.send("正在讲评另一份代码，请等它完成", "text/plain", 409)
+            return self.send("正在讲评另一份代码，请等待完成", "text/plain", 409)
         try:
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
@@ -148,43 +148,43 @@ class ReviewHandler(LocalHandler):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(prog="algotrace review", description="在浏览器里讲评一场比赛的代码")
+    ap = argparse.ArgumentParser(prog="algotrace review", description="在浏览器中讲评比赛代码")
     ap.add_argument("folder", help="connect 取得的比赛文件夹，例如 data/oj.example.com-1001")
     ap.add_argument("--engine", choices=("cli", "api"), default="cli", help="cli 用本机已登录的 Claude Code（默认），api 用 API 密钥")
     ap.add_argument("--model", default="opus")
-    ap.add_argument("--effort", choices=("low", "medium", "high"), default="medium", help="想得多深，越深越慢")
+    ap.add_argument("--effort", choices=("low", "medium", "high"), default="medium", help="思考深度，越深耗时越长")
     ap.add_argument("--port", type=int, default=0)
-    ap.add_argument("--only", metavar="文件名", help="不开网页，只讲评 code/ 里的这一份")
-    ap.add_argument("--prepare", action="store_true", help="不开网页，只给全部题目备题，课前运行可以省下等待")
+    ap.add_argument("--only", metavar="文件名", help="不打开网页，仅讲评 code/ 中的指定代码")
+    ap.add_argument("--prepare", action="store_true", help="不打开网页，仅为全部题目备题；课前运行可减少等待时间")
     args = ap.parse_args(argv)
     folder = Path(args.folder)
     if not (folder / "contest.json").exists():
-        sys.exit("[错误] 这个文件夹里没有比赛数据，请先用 connect 取得。")
+        sys.exit("[错误] 该文件夹中没有比赛数据，请先用 connect 取得。")
     try:
         check_open(folder)
     except ReviewError as e:
         sys.exit(f"[错误] {e}")
     studio = Studio(folder, Way(args.engine, args.model, args.effort))
     if args.engine == "api" and claude_api.host():
-        print(f"注意：代码会发给 {claude_api.host()}，不是 Claude 官方接口。")
+        print(f"注意：代码将发送到 {claude_api.host()}，不是 Claude 官方接口。")
     try:
         if args.prepare:
             for p in listing(folder)["problems"]:
                 print(f"{p['id']}：", end="", flush=True)
                 prepare(folder, p["id"], lambda s: print(s, end="；", flush=True), args.model, studio.way.ask())
-                print("好了")
+                print("备题完成")
             return
         if args.only:
             r = review(folder, args.only, lambda k, v: k == "step" and print(v, flush=True), args.model, args.effort, studio.way.ask())
-            print(json.dumps(r["seconds"], ensure_ascii=False), "通过验证" if r["ok"] else "没有全部通过验证")
-            print(f"讲评在 {folder / 'review' / (Path(args.only).stem + '.md')}")
+            print(json.dumps(r["seconds"], ensure_ascii=False), "通过验证" if r["ok"] else "未全部通过验证")
+            print(f"讲评已保存到 {folder / 'review' / (Path(args.only).stem + '.md')}")
             return
     except (ReviewError, ClaudeError) as e:
         sys.exit(f"[错误] {e}")
     server = ThreadingHTTPServer(("127.0.0.1", args.port), studio.handler())
     server.daemon_threads = True
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"讲评页面：{url}\n关掉这个窗口就结束。", flush=True)
+    print(f"讲评页面：{url}\n关闭此窗口即可结束。", flush=True)
     webbrowser.open(url)
     try:
         server.serve_forever()

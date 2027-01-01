@@ -5,26 +5,26 @@ body:
   - type: markdown
     attributes:
       value: |
-        issue 是公开的。请先去掉学生姓名、账号、成绩和代码，以及密码、令牌、Cookie 和站点地址。
+        issue 公开可见。提交前请删除学生姓名、账号、成绩和代码，以及密码、令牌、Cookie 和站点地址。
   - type: textarea
     id: what
     attributes:
-      label: 发生了什么
-      description: 写明预期的结果与实际的结果。
+      label: 问题描述
+      description: 请写明预期结果和实际结果。
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
       label: 重现步骤
-      description: 运行的命令或点击的位置。尽量用 tools/make_mock.py 生成的模拟比赛重现。
+      description: 请写明运行的命令或操作步骤。建议使用 tools/make_mock.py 生成的模拟比赛重现。
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
-      label: 报错原文
-      description: 直接粘贴文字。
+      label: 错误信息
+      description: 请粘贴文字，不要使用截图。
       render: text
   - type: input
     id: environment
@@ -37,13 +37,13 @@ body:
     id: source
     attributes:
       label: 数据来源
-      description: HOJ、Hydro 或算衡，以及它的版本。只在取得数据或核对榜单出错时填写。
+      description: HOJ、Hydro 或算衡，以及它的版本。仅在取得数据或核对榜单出错时填写。
   - type: checkboxes
     id: checks
     attributes:
       label: 提交前确认
       options:
-        - label: 已经去掉学生信息、凭据和站点地址。
+        - label: 已删除学生信息、凭据和站点地址。
           required: true
-        - label: 已经搜索过，没有相同的 issue。
+        - label: 已搜索，未发现相同的 issue。
           required: true

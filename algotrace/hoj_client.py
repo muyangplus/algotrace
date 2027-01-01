@@ -87,13 +87,13 @@ class HojClient:
             if 300 <= e.code < 400:
                 raise HojError(f"{path}：站点要求跳转，请填写最终的网址。", final=True) from None
         except (error.URLError, HTTPException, OSError) as e:
-            raise HojError(f"{path}：连不上站点（{getattr(e, 'reason', None) or type(e).__name__}）。") from None
+            raise HojError(f"{path}：无法连接站点（{getattr(e, 'reason', None) or type(e).__name__}）。") from None
         try:
             answer = json.loads(text)
         except ValueError:
             answer = None
         if not isinstance(answer, dict) or "status" not in answer:
-            raise HojError(f"{path}：返回的不是 HOJ 的数据（HTTP {code}），可能是访问太频繁被拦下，或网址不对。")
+            raise HojError(f"{path}：返回的不是 HOJ 的数据（HTTP {code}），可能是访问过于频繁被拦截，或网址不正确。")
         if answer["status"] != 200:
             raise HojError(f"{path}：{answer.get('msg') or answer['status']}", final=answer["status"] in (401, 403, 404))
         # 登录成功，或令牌快过期时，服务端在响应头里给新令牌
@@ -105,7 +105,7 @@ class HojClient:
         self._token = None
         found = self._call("POST", "login", body={"username": username, "password": password}) or {}
         if not self._token:
-            raise HojError("登录后没有拿到令牌。")
+            raise HojError("登录后未取得令牌。")
         self.uid, self.username = found.get("uid"), found.get("username")
         self.root = "root" in (found.get("roleList") or [])
 

@@ -12,13 +12,13 @@ from pathlib import Path
 from .classroom import ClassroomError, read
 
 PERMISSIONS = {
-    "read_results": "读比赛、成绩和时段分数图的数据",
-    "read_code": "读去掉身份信息的代码和讲评",
-    "read_tracking": "读成绩变化、弱点、知识点和班级",
-    "read_names": "读学生的姓名和账号",
+    "read_results": "读取比赛、成绩和时段分数图的数据",
+    "read_code": "读取去除身份信息后的代码和讲评",
+    "read_tracking": "读取成绩变化、弱点、知识点和班级",
+    "read_names": "读取学生的姓名和账号",
     "manage_students": "建立班级，调整成员，合并学生编号",
     "manage_topics": "填写和确认题目的知识点、难度",
-    "review": "让 Claude 讲评代码，会使用你的 Claude 额度",
+    "review": "调用 Claude 讲评代码，将消耗使用者的 Claude 额度",
     "fetch": "从 OJ 或算衡取得比赛",
 }
 DAYS, WRITE_DAYS = 30, 7
@@ -52,11 +52,11 @@ class Tokens:
         """-> (令牌, 记录)。令牌只在这时能看到。days 为 None 时不过期。只能由教师本人操作，不要做成接口。"""
         name = " ".join(str(name or "").split())
         if not name or len(name) > 30:
-            raise ClassroomError("名称要有 1 到 30 个字")
+            raise ClassroomError("名称应为 1 到 30 个字")
         if any(t["name"] == name and not t["revoked"] for t in self.list):
-            raise ClassroomError(f"已经有叫「{name}」的令牌了")
+            raise ClassroomError(f"令牌名称「{name}」已存在")
         if not permissions or set(permissions) - set(PERMISSIONS):
-            raise ClassroomError("请至少选一项权限" if not permissions else "没有这项权限")
+            raise ClassroomError("请至少选一项权限" if not permissions else "未找到该权限")
         if days is not None and not 1 <= days <= 3650:
             raise ClassroomError("有效期应在 1 到 3650 天之间")
         now, text = int(now or time.time()), "algotrace_" + secrets.token_urlsafe(32)
@@ -70,16 +70,16 @@ class Tokens:
         """立即失效，记录保留。"""
         entry = next((t for t in self.list if t["id"] == tid), None)
         if not entry:
-            raise ClassroomError(f"没有令牌 {tid}")
+            raise ClassroomError(f"未找到令牌 {tid}")
         entry["revoked"] = entry["revoked"] or int(time.time())
         return entry
 
     def check(self, text, now=None):
         entry = next((t for t in self.list if secrets.compare_digest(t["hash"], digest(text))), None)
         if not entry or entry["revoked"]:
-            raise Refused("token", "令牌不对，已经撤销，或不是这个数据文件夹的。")
+            raise Refused("token", "令牌无效、已撤销，或不适用于该数据文件夹。")
         if entry["expires"] and entry["expires"] <= (now or time.time()):
-            raise Refused("token-expired", "令牌已经过期，请重新签发。")
+            raise Refused("token-expired", "令牌已过期，请重新签发。")
         return entry
 
 

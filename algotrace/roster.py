@@ -60,14 +60,14 @@ class Roster:
         for g in self.groups:
             if key in (g["id"], g["name"]):
                 return g
-        raise ClassroomError(f"没有班级或分组「{key}」")
+        raise ClassroomError(f"未找到班级或分组「{key}」")
 
     def check_name(self, name, but=None):
         name = " ".join(str(name or "").split())
         if not name or len(name) > 30:
-            raise ClassroomError("名称要有 1 到 30 个字")
+            raise ClassroomError("名称应为 1 到 30 个字")
         if any(g is not but and name in (g["name"], g["id"]) for g in self.groups):
-            raise ClassroomError(f"已经有「{name}」了")
+            raise ClassroomError(f"名称「{name}」已存在")
         return name
 
     def add_group(self, name, kind):
@@ -87,7 +87,7 @@ class Roster:
         """只能删从来没有过成员的；有过成员的要留着，以前的统计还要用。"""
         g = self.group(key)
         if any(m["group"] == g["id"] for m in self.members):
-            raise ClassroomError(f"「{g['name']}」有过成员，不能删除")
+            raise ClassroomError(f"「{g['name']}」有成员记录，不能删除")
         self.groups.remove(g)
 
     # ── 查询 ──
@@ -120,11 +120,11 @@ class Roster:
         day, students = check_day(day), order(set(students))
         target, source = self.group(to) if to else None, self.group(leave) if leave else None
         if not students:
-            raise ClassroomError("没有选学生")
+            raise ClassroomError("请选择学生")
         if not target and not source:
-            raise ClassroomError("请选择去哪里，或者离开哪里")
+            raise ClassroomError("请选择要加入或离开的班级、分组")
         if target is source:
-            raise ClassroomError("去的和离开的是同一个")
+            raise ClassroomError("加入和离开的不能是同一个班级或分组")
         go, stay, skip, errors = [], [], [], []
         for s in students:
             mine = [m for m in self.members if m["student"] == s]
@@ -132,13 +132,13 @@ class Roster:
             there = [m for m in mine if target and m["group"] == target["id"]]
             inside = any(not m["to"] for m in there)
             if source and not now:
-                errors.append(f"{s} 不在「{source['name']}」里，或者已经定好离开的日期")
+                errors.append(f"{s} 不在「{source['name']}」中，或已设置离开日期")
             elif source and day <= now["from"]:
-                errors.append(f"{s} {now['from']} 才加入「{source['name']}」，日期要更晚")
+                errors.append(f"{s} 于 {now['from']} 加入「{source['name']}」，生效日期应晚于该日期")
             elif target and not inside and any(m["to"] > day for m in there):
-                errors.append(f"{s} 那天还在「{target['name']}」里，日期要更晚")
+                errors.append(f"{s} 当天仍在「{target['name']}」中，请选择更晚的日期")
             elif inside and any(not m["to"] and m["from"] > day for m in there):
-                errors.append(f"{s} 已经定好以后加入「{target['name']}」，请先撤销那一次")
+                errors.append(f"{s} 已安排加入「{target['name']}」，请先撤销该调整")
             elif inside and not source:
                 skip.append(s)
             else:
@@ -154,7 +154,7 @@ class Roster:
         if plan["stay"]:
             lines.append(f"{show(plan['stay'])} 从 {plan['day']} 起离开「{leave}」，继续留在「{to}」")
         if plan["skip"]:
-            lines.append(f"{show(plan['skip'])} 已经在「{to}」里，不用改")
+            lines.append(f"{show(plan['skip'])} 已在「{to}」中，无需调整")
         return lines
 
     def move(self, students, day, to=None, leave=None):
@@ -164,7 +164,7 @@ class Roster:
             raise ClassroomError("；".join(plan["errors"]))
         moving = plan["go"] + plan["stay"]
         if not moving:
-            raise ClassroomError("没有要改的")
+            raise ClassroomError("没有需要调整的内容")
         added, ended = [], []
         for s in moving:
             for m in self.members:
@@ -181,10 +181,10 @@ class Roster:
     def undo(self, change=None):
         """撤销最近一次变动。change 是界面上看到的那一次，中间有过别的改动就不撤销。"""
         if not self.changes:
-            raise ClassroomError("没有可以撤销的变动")
+            raise ClassroomError("没有可撤销的调整")
         last = self.changes[-1]
         if change not in (None, last["id"]):
-            raise ClassroomError("后面又有新的变动，要先撤销新的")
+            raise ClassroomError("之后有新的调整，请先撤销较新的调整")
         self.members = [m for m in self.members if m["id"] not in last["added"]]
         for m in self.members:
             if m["id"] in last["ended"]:
@@ -213,7 +213,7 @@ class Roster:
 
 def report(roster, day, name=lambda x: x):
     if not roster.groups:
-        return "还没有班级或分组。用 group new 新建一个。"
+        return "暂无班级或分组。请用 group new 新建。"
     lines = []
     for g in roster.groups:
         now = roster.at(g["id"], day)
@@ -229,26 +229,26 @@ def report(roster, day, name=lambda x: x):
 
 def main(argv):
     from .algohone_service import confirmed
-    ap = argparse.ArgumentParser(prog="algotrace group", description="管理班级和分组，调整学生在哪个班里")
+    ap = argparse.ArgumentParser(prog="algotrace group", description="管理班级和分组，调整学生所在的班级")
     ap.add_argument("--root", default="data", help="connect 存放比赛的文件夹，默认 data")
     sub = ap.add_subparsers(dest="do")
-    p = sub.add_parser("list", help="列出班级、分组和里面的学生")
-    p.add_argument("--names", action="store_true", help="显示姓名（默认只显示编号）")
-    p.add_argument("--day", metavar="日期", help="看那一天的成员，默认今天")
+    p = sub.add_parser("list", help="列出班级、分组及其学生")
+    p.add_argument("--names", action="store_true", help="显示姓名，默认仅显示编号")
+    p.add_argument("--day", metavar="日期", help="查看指定日期的成员，默认今天")
     p = sub.add_parser("new", help="新建班级或分组")
     p.add_argument("name", metavar="名称")
     p.add_argument("--kind", choices=KINDS, required=True, help="teach 授课，prep 备赛，day 日常")
-    p = sub.add_parser("rename", help="改名称")
+    p = sub.add_parser("rename", help="重命名班级或分组")
     p.add_argument("name", metavar="名称")
     p.add_argument("new", metavar="新名称")
-    p = sub.add_parser("remove", help="删除从来没有过成员的班级或分组")
+    p = sub.add_parser("remove", help="删除无成员记录的班级或分组")
     p.add_argument("name", metavar="名称")
-    p = sub.add_parser("move", help="调整班级：加入、升组、转班或退出，先列出改动，确认后才改")
+    p = sub.add_parser("move", help="调整班级：加入、升组、转班或退出，先列出调整内容，确认后执行")
     p.add_argument("students", nargs="+", metavar="编号")
-    p.add_argument("--to", metavar="名称", help="加入哪里")
-    p.add_argument("--leave", metavar="名称", help="离开哪里。不写就同时留在原来的班里")
-    p.add_argument("--day", metavar="日期", help="从哪天起，默认今天")
-    sub.add_parser("undo", help="撤销最近一次成员变动")
+    p.add_argument("--to", metavar="名称", help="加入的班级或分组")
+    p.add_argument("--leave", metavar="名称", help="离开的班级或分组，省略时保留原有班级")
+    p.add_argument("--day", metavar="日期", help="生效日期，默认今天")
+    sub.add_parser("undo", help="撤销最近一次调整")
     args = ap.parse_args(argv)
     root, today = Path(args.root), date.today().isoformat()
     try:
@@ -258,9 +258,9 @@ def main(argv):
             return print(report(roster, check_day(getattr(args, "day", None) or today), lambda x: f"{x} {real[x]}" if x in real else x))
         if args.do == "new":
             g = roster.add_group(args.name, args.kind)
-            print(f"新建了「{g['name']}」")
+            print(f"已新建「{g['name']}」")
         elif args.do == "rename":
-            print(f"改名为「{roster.rename_group(args.name, args.new)['name']}」")
+            print(f"已重命名为「{roster.rename_group(args.name, args.new)['name']}」")
         elif args.do == "remove":
             roster.remove_group(args.name)
             print("已删除")
@@ -271,19 +271,19 @@ def main(argv):
             plan = roster.plan(args.students, args.day or today, args.to, args.leave)
             print("\n".join(roster.describe(plan)))
             if plan["errors"]:
-                raise ClassroomError("没有改动")
+                raise ClassroomError("未作调整")
             if not plan["go"] + plan["stay"]:
                 return
-            if not confirmed("以前的成绩和统计不变。"):
-                return print("没有改动")
+            if not confirmed("历史成绩和统计不变。"):
+                return print("未作调整")
             roster.move(args.students, plan["day"], args.to, args.leave)
-            print("改好了。改错了可以运行 group undo 撤销")
+            print("已调整。如需撤销，请运行 group undo")
         else:
             if not roster.changes:
-                raise ClassroomError("没有可以撤销的变动")
+                raise ClassroomError("没有可撤销的调整")
             print("撤销：" + roster.changes[-1]["text"])
             if not confirmed(""):
-                return print("没有改动")
+                return print("未作调整")
             roster.undo()
             print("已撤销")
         roster.save()

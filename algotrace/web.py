@@ -67,7 +67,7 @@ class Web:
             for local in {s.name.split("-")[0] for s in (folder / "code").glob("S*")} - set(people):
                 people[local] = owner.get((contest, local), local)
             return Studio(folder, self.way, self.token, people,
-                          "只有你自己的代码，姓名不发给 Claude" if personal.Me(self.root).on else None)
+                          "仅包含本人的代码，姓名不发送给 Claude" if personal.Me(self.root).on else None)
 
     def handler(web):
         class Handler(ReviewHandler):
@@ -80,7 +80,7 @@ class Web:
                 key = method, urlsplit(self.path).path
                 f = web.routes.get(key)
                 if not f:
-                    return self.send("没有这个接口", "text/plain", 404)
+                    return self.send("未找到该接口", "text/plain", 404)
                 try:
                     with contextlib.nullcontext() if key in web.free else web.lock:
                         result = f(value)
@@ -97,7 +97,7 @@ class Web:
                 studio = web.studio(unquote(contest))
                 if studio:
                     return studio, "/" + rest, f"/review/{contest}"
-                self.send("这场比赛没有可以讲评的代码", "text/plain", 404)
+                self.send("该比赛无可讲评的代码", "text/plain", 404)
 
             def do_GET(self):
                 url = urlsplit(self.path)
@@ -150,7 +150,7 @@ def on_close(stop):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(prog="algotrace web", description="在浏览器里使用算迹，只有本机能打开")
+    ap = argparse.ArgumentParser(prog="algotrace web", description="在浏览器中使用算迹，仅限本机访问")
     ap.add_argument("root", nargs="?", default="data", help="connect 存放比赛的文件夹，默认 data")
     ap.add_argument("--port", type=int, default=0, help="网页的端口，默认自动选择")
     ap.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
@@ -159,7 +159,7 @@ def main(argv):
     server = web.server(args.port)
     on_close(web.desk.close)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"算迹：{url}\n关掉这个窗口就结束。", flush=True)
+    print(f"算迹：{url}\n关闭此窗口即可结束。", flush=True)
     if not args.no_open:
         webbrowser.open(url)
     try:

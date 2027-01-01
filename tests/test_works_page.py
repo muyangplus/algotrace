@@ -43,13 +43,13 @@ class WorksPage(unittest.TestCase):
         r = subprocess.run(["node", "-e", RUN, str(PAGE)], capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         out = json.loads(r.stdout)
-        self.assertIn("会发布到甲站的「一班」", out["publish"])
-        self.assertIn("会发布到乙站（全站）", out["second"])
+        self.assertIn("将发布到甲站的「一班」", out["publish"])
+        self.assertIn("将发布到乙站（全站）", out["second"])
         for name in ("site", "place", "swap", "late"):      # 内容变了，预演作废
             self.assertEqual(out[name], "", name)
         self.assertEqual(out["now"], "b")
         self.assertEqual(out["record"], [{"connection": "one", "place": None, "pid": None}])
-        self.assertIn("会在甲站的「一班」创建比赛「周测」", out["contest"])
+        self.assertIn("将在甲站的「一班」创建比赛「周测」", out["contest"])
 
 
 if __name__ == "__main__":

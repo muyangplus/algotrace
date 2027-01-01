@@ -14,7 +14,7 @@ from . import stats
 from .classroom import ClassroomError, read, topic
 from .roster import check_day
 
-SCORING = {"points": "按分，有部分分", "solved": "按过题数，没有部分分"}
+SCORING = {"points": "按得分，有部分分", "solved": "按过题数，没有部分分"}
 REACH = 0.6         # 得分率达到这个数，算达到赛事的要求
 ENOUGH = 4          # 至少参加几场比赛才估计得分
 #: 模板只有赛制，不带题目和分数线
@@ -91,7 +91,7 @@ class Events:
         for e in self.list:
             if e["id"] == eid:
                 return e
-        raise ClassroomError("没有这个赛事")
+        raise ClassroomError("未找到该赛事")
 
     def put(self, fields, eid=None, copy=None):
         """新建或修改。copy 是照哪个赛事复制，往届资料一起带过来。"""
@@ -103,12 +103,12 @@ class Events:
             if not e["name"]:
                 raise ClassroomError("请填写名称")
             if any(x is not old and x["name"] == e["name"] for x in self.list):
-                raise ClassroomError(f"已经有「{e['name']}」了")
+                raise ClassroomError(f"名称「{e['name']}」已存在")
         if "category" in fields:
             e["category"] = text(fields["category"], "分类", 12)
         if "scoring" in fields:
             if fields["scoring"] not in SCORING:
-                raise ClassroomError("请选择成绩怎样算")
+                raise ClassroomError("请选择计分方式")
             e["scoring"] = fields["scoring"]
         if "date" in fields:
             e["date"] = check_day(fields["date"]) if fields["date"] else ""
@@ -129,7 +129,7 @@ class Events:
     def remove(self, eid):
         e = self.get(eid)
         if any(eid in v for v in self.goals.values()):
-            raise ClassroomError(f"还有班级或学生把「{e['name']}」选为目标，可以先归档")
+            raise ClassroomError(f"仍有班级或学生以「{e['name']}」为目标，不能删除；可以改为归档")
         self.list.remove(e)
 
     # ── 往届资料 ──
@@ -160,46 +160,46 @@ class Events:
 
     @staticmethod
     def unknown():
-        raise ClassroomError("没有这种资料")
+        raise ClassroomError("未找到该类资料")
 
     @staticmethod
     def topics(value):
         names = split(value)
         found = [topic(x) for x in names]
         if None in found or not found:
-            raise ClassroomError(f"不认识的知识点：{names[found.index(None)] if found else '空'}")
+            raise ClassroomError(f"无法识别的知识点：{names[found.index(None)] if found else '空'}")
         return list(dict.fromkeys(found))
 
     def paper(self, c):
         if len(c) < 5:
-            raise ClassroomError("要有年份或赛站、题号、题名、知识点、难度")
+            raise ClassroomError("应包含年份或赛站、题号、题名、知识点、难度")
         rate = number(c[5].rstrip("%"), "通过率", 0, 100, False) if len(c) > 5 else None
         level = number(c[4], "难度", 1, 10)
         if not c[0] or not c[1] or level is None:
-            raise ClassroomError("年份、题号和难度不能空着")
+            raise ClassroomError("年份、题号和难度不能为空")
         return {"year": c[0], "label": c[1], "title": c[2], "topics": self.topics(c[3]), "difficulty": level, "passed": rate}
 
     def need(self, c):
         if len(c) < 2:
-            raise ClassroomError("要有知识点和难度")
+            raise ClassroomError("应包含知识点和难度")
         level = number(c[1], "难度", 1, 10)
         if level is None:
-            raise ClassroomError("难度不能空着")
+            raise ClassroomError("难度不能为空")
         found = self.topics(c[0])
         if len(found) > 1:
-            raise ClassroomError("一行只写一个知识点")
+            raise ClassroomError("每行仅填写一个知识点")
         return {"topic": found[0], "difficulty": level}
 
     @staticmethod
     def line(c):
         if len(c) < 4 or not all(c[:4]):
-            raise ClassroomError("要有年份或赛站、地区、奖项、分数")
+            raise ClassroomError("应包含年份或赛站、地区、奖项、分数")
         return {"year": c[0], "region": c[1], "award": c[2], "value": number(c[3], "分数", 0, 100000, False)}
 
     def drop(self, eid, kind, index):
         rows = self.get(eid)[kind] if kind in ROWS else self.unknown()
         if not isinstance(index, int) or not 0 <= index < len(rows):
-            raise ClassroomError("没有这一条")
+            raise ClassroomError("未找到该记录")
         rows.pop(index)
 
     # ── 目标 ──
@@ -225,7 +225,7 @@ class Events:
 
     def want(self, group, student, eid, award):
         if award not in {x["award"] for x in self.get(eid)["lines"]}:
-            raise ClassroomError("这个赛事没有这个奖项")
+            raise ClassroomError("该赛事无此奖项")
         self.awards.setdefault(f"{group}/{student}", {})[eid] = award
 
     def wanted(self, group, student, eid):
@@ -325,9 +325,9 @@ def estimate(event, contests, who=None):
     count = sum(1 for c in contests if (who in c["scores"] if who else stats.everyone(c)))
     missing = [note for bad, note in (
         (len(years) < 2, "至少录入两年（场）往届题目"),
-        (len({x["year"] for x in event["lines"]}) < 2, "至少录入两年（场）的分数线"),
+        (len({x["year"] for x in event["lines"]}) < 2, "至少录入两年（场）分数线"),
         (count < ENOUGH, f"至少参加 {ENOUGH} 场比赛"),
-        (every and alike < .3, f"同类题练得太少，往届题目里只有 {round(alike * 100)}% 有同类题的成绩")) if bad]
+        (every and alike < .3, f"同类题的成绩不足，目前仅覆盖 {round(alike * 100)}% 的往届题目")) if bad]
     return {"missing": missing, "years": rows, "bars": levels(event), "alike": alike,
             "value": fmean(x["value"] for x in rows) if rows else None, "low": fmean(x["low"] for x in rows) if rows else None,
             "high": fmean(x["high"] for x in rows) if rows else None, "max": max((x["max"] for x in rows), default=0),

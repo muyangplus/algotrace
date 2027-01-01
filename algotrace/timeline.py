@@ -14,7 +14,7 @@ RULES = {
     "ioi": "IOI：以最高分为准",
     "strictioi": "严格 IOI：各子任务取历史最高后相加",
     "acm": "XCPC：通过得满分，否则 0 分",
-    "ledo": "乐多：最高分为准，多次提交打折",
+    "ledo": "乐多：以最高分为准，多次提交打折",
 }
 NO_ATTEMPT = {7, 31}     # 编译错误、格式错误不计提交次数（乐多）
 
@@ -86,17 +86,17 @@ def build(subs, board, names=False, cells=None, notes=()):
     tdoc = board.get("tdoc") or {}
     rule = tdoc.get("rule")
     if rule not in RULES:
-        raise ExportError(f"还不支持比赛规则 {rule}。")
+        raise ExportError(f"暂不支持比赛规则 {rule}。")
     pids = [int(p) for p in tdoc["pids"]]
     pdict, udict, weights = board.get("pdict") or {}, board.get("udict") or {}, tdoc.get("score") or {}
     begin, end = timestamp(tdoc["beginAt"]), timestamp(tdoc["endAt"])
     warnings = list(notes)
     if tdoc.get("duration"):
-        warnings.append("这场是弹性时间比赛，每人开始时间不同；导出里没有个人开始时间，横轴用的是实际时刻。")
+        warnings.append("该比赛为弹性时间比赛，每人开始时间不同。导出包中没有个人开始时间，横轴采用实际时刻。")
     if tdoc.get("lockAt") and not tdoc.get("unlocked"):
-        warnings.append("榜单还在封榜，封榜后的提交与榜单对不上，请先解榜再核对。")
+        warnings.append("榜单处于封榜状态，封榜后的提交与榜单不一致，请解榜后再核对。")
     if rule == "strictioi":
-        warnings.append("严格 IOI 比赛导出的是到那次提交为止的累计得分，不是那一份代码自己的得分。")
+        warnings.append("严格 IOI 比赛导出的是截至该次提交的累计得分，不是单份代码的得分。")
 
     problems = [{
         "pid": pid, "label": (pdict.get(str(pid)) or {}).get("label") or (chr(65 + i) if i < 26 else str(i + 1)),
@@ -112,10 +112,10 @@ def build(subs, board, names=False, cells=None, notes=()):
         else:
             dropped += 1
     if dropped:
-        warnings.append(f"{dropped} 份提交的题目已不在比赛中，没有计入。")
+        warnings.append(f"{dropped} 份提交的题目已不在比赛中，未计入。")
     unjudged = sum(not s.judged for g in groups.values() for s in g)
     if unjudged:
-        warnings.append(f"{unjudged} 份提交没有评测结果，图上单独标出，不当作 0 分。")
+        warnings.append(f"{unjudged} 份提交无评测结果，在图中单独标出，不计为 0 分。")
 
     if cells is None:
         cells = board_cells(board)
@@ -134,10 +134,10 @@ def build(subs, board, names=False, cells=None, notes=()):
         }
         cell = cells.get((uid, pid))
         if cells and (cell is None or cell[0] not in (None, group[trace[-1][0]].rid)):
-            mismatches.append({"uid": uid, "pid": pid, "why": "计入成绩的提交与榜单不同"})
+            mismatches.append({"uid": uid, "pid": pid, "why": "计入成绩的提交与榜单不一致"})
         elif cell and rule != "acm" and (cell[1] or 0) != (group[trace[-1][0]].score or 0):
-            mismatches.append({"uid": uid, "pid": pid, "why": "得分与榜单不同"})
-    mismatches += [{"uid": u, "pid": p, "why": "榜单有成绩，提交里没有"}
+            mismatches.append({"uid": uid, "pid": pid, "why": "得分与榜单不一致"})
+    mismatches += [{"uid": u, "pid": p, "why": "榜单有成绩，提交中没有"}
                    for u, p in cells if (u, p) not in groups]
     return {
         "title": tdoc.get("title") or "", "rule": rule, "ruleText": RULES[rule],

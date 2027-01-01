@@ -19,7 +19,7 @@ def ask(system, prompt, on_text=lambda s: None, model="opus", effort="medium", t
     """-> (全文, 用量)。文字一边生成一边交给 on_text。"""
     exe = shutil.which("claude")
     if not exe:
-        raise ClaudeError("没有找到 claude 命令。请先安装 Claude Code 并登录。")
+        raise ClaudeError("未找到 claude 命令。请先安装 Claude Code 并登录。")
     # 有 API 密钥时 Claude Code 会改用密钥计费，这里明确只用已登录的账号
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
     argv = [exe, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
@@ -54,7 +54,7 @@ def ask(system, prompt, on_text=lambda s: None, model="opus", effort="medium", t
             p.stdout.close()
         if last is None:
             err.seek(0)
-            raise ClaudeError("Claude 没有返回结果：" + (err.read().decode("utf-8", "replace").strip()[-300:] or "超时或中途退出"))
+            raise ClaudeError("Claude 未返回结果：" + (err.read().decode("utf-8", "replace").strip()[-300:] or "超时或中途退出"))
     if last.get("is_error"):
         raise ClaudeError("Claude 返回错误：" + str(last.get("result"))[:300])
     return "".join(parts) or last.get("result") or "", {"ms": last.get("duration_ms"), "usd": last.get("total_cost_usd"),

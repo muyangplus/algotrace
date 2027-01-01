@@ -161,8 +161,8 @@ class Api(Base):
         self.assertEqual((r.returncode, len(r.stdout.decode("utf-8").splitlines())), (0, 1), r.stderr)
         self.assertEqual(json.loads(r.stdout.decode("utf-8"))["contests"][0]["id"], "oj-1")
         # 设了令牌就不能绕到别的命令；签发要在终端里
-        self.assertIn("只能使用 api", run("track", str(self.root), ALGOTRACE_API_TOKEN=text).stderr.decode("utf-8"))
-        self.assertIn("在终端里", run("token", "new", "--root", str(self.root)).stderr.decode("utf-8"))
+        self.assertIn("仅能使用 api", run("track", str(self.root), ALGOTRACE_API_TOKEN=text).stderr.decode("utf-8"))
+        self.assertIn("在终端中", run("token", "new", "--root", str(self.root)).stderr.decode("utf-8"))
 
     def test_issue_in_terminal(self):
         out = io.StringIO()

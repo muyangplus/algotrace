@@ -36,12 +36,12 @@ def status(catalog=CATALOG):
             version = p["probe"]()
             ready = version is not None and number(version) >= p["since"]
             if version and not ready:
-                hint = f"现在是 {version}，需要 {'.'.join(map(str, p['since']))} 或更高版本，请更新：{algohone_service.INSTALL}"
+                hint = f"当前版本为 {version}，需要 {'.'.join(map(str, p['since']))} 或更高版本，请更新：{algohone_service.INSTALL}"
         needs = p.get("needs", {}) if ready else {}
         has = p["operations"]() if needs else ()
         missing = {k: p["can"][k] for k, name in needs.items() if name not in has}
         if missing:
-            hint = f"现在是 {version}，还不能{'、'.join(missing.values())}，要 0.10.0 或更高版本。更新：{algohone_service.INSTALL}"
+            hint = f"当前版本为 {version}，不支持{'、'.join(missing.values())}，需要 0.10.0 或更高版本。更新：{algohone_service.INSTALL}"
         out.append({"id": p["id"], "name": p["name"], "ready": ready, "version": version, "can": {k: v for k, v in p["can"].items() if k not in missing},
                     "missing": missing,
                     "always": p.get("always", {}), "page": p.get("page"),
@@ -54,26 +54,26 @@ def status(catalog=CATALOG):
 def change(action):
     where = algohone_install.base()
     if action == "uninstall":
-        print("已卸载算迹安装的算砚。题目、站点连接和比赛计划都还在。" if algohone_install.uninstall()
-              else "算迹没有安装过算砚。自己用 npm 装的请用 npm 卸载。")
+        print("已卸载算迹安装的算砚。题目、站点连接和比赛计划均已保留。" if algohone_install.uninstall()
+              else "未找到由算迹安装的算砚。通过 npm 安装的，请使用 npm 卸载。")
         return
-    node = "" if algohone_install.system_node() else "，以及它需要的 Node.js（约 40 到 60 MB）"
-    print(f"将从 npm 下载算砚（约 3 MB）{node}，装在 {where}，不改动这台电脑的其他设置。")
-    if algohone_service.confirmed("现在安装吗？"):
+    node = "" if algohone_install.system_node() else "及其所需的 Node.js（约 40 至 60 MB）"
+    print(f"将从 npm 下载算砚（约 3 MB）{node}，安装到 {where}，不改动其他系统设置。")
+    if algohone_service.confirmed("是否安装？"):
         algohone_install.install()
     else:
         print("已取消。")
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(prog="algotrace plugins", description="查看算迹能配合哪些程序和站点")
-    ap.add_argument("--json", action="store_true", help="给程序读的结果")
+    ap = argparse.ArgumentParser(prog="algotrace plugins", description="查看可与算迹联动的程序和站点")
+    ap.add_argument("--json", action="store_true", help="输出供程序读取的结果")
     ap.add_argument("action", nargs="?", choices=("install", "uninstall"), help="install 安装或更新，uninstall 卸载")
     ap.add_argument("name", nargs="?", choices=("algohone",), help="算砚是 algohone")
     args = ap.parse_args(argv)
     if args.action:
         if not args.name:
-            ap.error("请写明是哪一个，例如 plugins install algohone")
+            ap.error("请指定程序名称，例如 plugins install algohone")
         try:
             return change(args.action)
         except ClassroomError as e:

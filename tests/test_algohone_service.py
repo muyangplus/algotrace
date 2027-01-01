@@ -97,9 +97,9 @@ class Service(Base):
 
     def test_nothing_sent_without_consent(self):
         self.assertIn("已取消", self.publish("apple", ask=lambda _: False))
-        with self.assertRaisesRegex(ClassroomError, "什么都没有发送"):     # 有一道题不能发布，就全部不发布
+        with self.assertRaisesRegex(ClassroomError, "未执行任何操作"):     # 有一道题不能发布，就全部不发布
             self.publish("apple", "none")
-        for password, why in (("wrong", "密码错误"), ("", "没有输入")):
+        for password, why in (("wrong", "密码错误"), ("", "未输入内容")):
             with self.assertRaisesRegex(ClassroomError, why):
                 self.publish("apple", password=password)
         self.assertIn("不需要发布", self.publish("same"))
@@ -108,12 +108,12 @@ class Service(Base):
 
     def test_publish(self):
         said = self.publish("apple", "old", "same", place="7")
-        for text in ("「一班」", "apple：新建，题号由 OJ 决定", "难度 2 变为 3", "same：不用发布", "apple：已发布，题号 P9"):
+        for text in ("「一班」", "apple：新建，题号由 OJ 决定", "难度 2 变为 3", "same：无需发布", "apple：已发布，题号 P9"):
             self.assertIn(text, said)
         self.assertEqual(self.sent("publish")[-1], {"connection": "school", "problems": ["apple", "old", "same"], "place": 7, "confirm": "code"})
-        with self.assertRaisesRegex(ClassroomError, "没有全部发布成功"):
+        with self.assertRaisesRegex(ClassroomError, "部分题目发布失败"):
             self.publish("apple", "bad")
-        with self.assertRaisesRegex(ClassroomError, "已有：school、exam"):
+        with self.assertRaisesRegex(ClassroomError, "现有连接：school、exam"):
             self.publish("apple", site="other")
         self.assertIn("场次正在进行", self.publish("apple", site="exam", place="7"))      # 算衡要写明同意
 
@@ -130,7 +130,7 @@ class Service(Base):
         self.assertIn("已取消", contest(ok=False))
         said = contest()
         self.assertIn("3.5 小时，OI 赛制，1 道题", said)
-        self.assertIn("P1 apple（没有发布记录", said)
+        self.assertIn("P1 apple（无发布记录", said)
         self.assertEqual([q.get("confirm") for q in self.sent("create-contest")], [None, None, "code"])
         self.assertEqual(self.sent("create-contest")[0]["contest"], "c1")
         for more in ({"name": "没有"}, {"name": "同名"}, {"start": "2020-03-01T08:30"}, {"start": "明天"}, {"rule": "ioi"}, {"site": "exam"}):
@@ -138,22 +138,22 @@ class Service(Base):
                 contest(**more)
 
     def test_sites(self):
-        self.assertIn("school：hoj，https://oj.example.com，root，还没有登录", self.quiet(algohone_service.sites, self.root))
+        self.assertIn("school：hoj，https://oj.example.com，root，未登录", self.quiet(algohone_service.sites, self.root))
         self.assertIn("7：一班", self.quiet(algohone_service.sites, self.root, "school"))
 
     def test_bad_answers(self):
         self.assertEqual(algohone_service.operations(), ("info", "publish"))
-        with mock.patch.dict(os.environ, {"OLD": "1"}), self.assertRaisesRegex(ClassroomError, "版本太旧"):
+        with mock.patch.dict(os.environ, {"OLD": "1"}), self.assertRaisesRegex(ClassroomError, "版本过低"):
             self.assertEqual(algohone_service.operations(), ())
             algohone_service.call(self.root, "info")
         with mock.patch.object(algohone_service, "command", lambda: [sys.executable, "-c", "print('x')"]), \
-                self.assertRaisesRegex(ClassroomError, "看不懂"):
+                self.assertRaisesRegex(ClassroomError, "无法解析"):
             algohone_service.call(self.root, "info")
 
     def test_token(self):
         with mock.patch.dict(os.environ, {"AHO_API_TOKEN": "good"}):
             self.assertIn("school", self.quiet(algohone_service.sites, self.root))
-            # 问程序有哪些接口时不带令牌，免得把“令牌不能用在这里”当成版本太旧
+            # 问程序有哪些接口时不带令牌，免得把“令牌不能用在这里”当成版本过低
             self.assertEqual(algohone_service.operations(), ("info", "publish"))
             with algohone_service.Service(self.root, origin="http://127.0.0.1:8123") as s:
                 self.assertTrue(s.embeds)
@@ -189,12 +189,12 @@ class Service(Base):
         self.assertTrue(one("0.10.0")["ready"])
         self.assertTrue(one("0.10.0-beta.1")["ready"])
         self.assertIn("plugins install algohone", one(None)["help"])
-        self.assertIn("现在是 0.7.9", one("0.7.9")["help"])
+        self.assertIn("当前版本为 0.7.9", one("0.7.9")["help"])
         # 测试版的版本号比正式版小，按实际有的接口判断
         self.assertEqual((one("0.10.0-beta.20270102")["missing"], one("0.10.0-beta.20270102")["help"]), ({}, ""))
         old = one("0.9.0", ())
         self.assertEqual((old["ready"], list(old["can"]), list(old["missing"])), (True, ["pick"], ["publish", "contest"]))
-        self.assertIn("还不能发布题目、创建比赛", old["help"])
+        self.assertIn("不支持发布题目、创建比赛", old["help"])
         self.assertTrue(plugins.status([p for p in plugins.CATALOG if p["id"] == "algogauge"])[0]["ready"])
 
     def test_output_through_pipe(self):

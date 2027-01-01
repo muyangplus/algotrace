@@ -68,10 +68,10 @@ def numbering(people, root, site):
 def only_mine(client, raw):
     """个人使用：榜单只留自己那一行，其余的算成平均和名次就丢掉。-> 全体的情况"""
     if not raw["submissions"]:
-        raise HojError("你在这场比赛里还没有提交过。", final=True)
+        raise HojError("当前账号在该比赛中没有提交记录。", final=True)
     uid = raw["submissions"][0]["uid"]
     if not any(r["uid"] == uid for r in raw["rank"]):
-        raise HojError("榜单上没有你的成绩。比赛的创建者和管理员不进榜单。", final=True)
+        raise HojError("榜单中没有当前账号的成绩。比赛的创建者和管理员不列入榜单。", final=True)
     found = hoj.overall(raw, uid)
     raw["rank"] = [r for r in raw["rank"] if r["uid"] == uid]
     return found
@@ -163,14 +163,14 @@ def sync(client, cid, folder, page, say=print, root=None):
     new, held, denied, failed = [], [], 0, []
     todo = [w for w in reversed(wanted) if str(w[0]["submitId"]) not in state]      # 新的先取
     for i, (sub, file) in enumerate(todo, 1):
-        say(f"取代码 {i}/{len(todo)}：{file}")
+        say(f"正在取得代码 {i}/{len(todo)}：{file}")
         try:
             code = client.code(sub["submitId"])
         except HojError as e:
             failed.append(file)
             say(f"[错误] {file}：{e}")
             if e.final or len(failed) >= 3:
-                say("代码先取到这里，按回车会接着取。")
+                say("已暂停取得代码，按回车继续。")
                 break
             continue
         if code is None:
@@ -183,13 +183,13 @@ def sync(client, cid, folder, page, say=print, root=None):
         (held if reasons else new).append(file)
     save()
     if locked:
-        say("比赛还没有结束，这个账号也不能管理它，所以没有取代码、题面和标签。结束后再取一次。")
+        say("比赛未结束，且当前账号无管理权限，因此未取得代码、题面和标签。请在比赛结束后重新取得。")
         return {"new": new, "held": held, "denied": denied, "failed": failed, "trace": trace}
-    say(f"新取得 {len(new)} 份代码" + (f"，{len(failed)} 份没有取到" if failed else ""))
+    say(f"新取得 {len(new)} 份代码" + (f"，{len(failed)} 份取得失败" if failed else ""))
     if denied:
-        say(f"注意：{denied} 份代码站点不让查看。" if mine else f"注意：{denied} 份代码没有权限读取。HOJ 只让比赛创建者、超级管理员和团队管理员看比赛代码。")
+        say(f"注意：{denied} 份代码被站点限制查看。" if mine else f"注意：{denied} 份代码无读取权限。HOJ 仅允许比赛创建者、超级管理员和团队管理员查看比赛代码。")
     if held:
-        say(f"注意：{len(held)} 份代码拿不准有没有身份信息，放在 private/check 里，请你看过再决定：{'、'.join(held)}")
+        say(f"注意：{len(held)} 份代码可能含有身份信息，已存放在 private/check 中，请人工核对：{'、'.join(held)}")
     return {"new": new, "held": held, "denied": denied, "failed": failed, "trace": trace}
 
 
@@ -218,17 +218,17 @@ def sign_in(client):
 
 
 def main(argv, page):
-    ap = argparse.ArgumentParser(prog="algotrace connect", description="登录 HOJ，取得一场比赛的成绩和代码")
+    ap = argparse.ArgumentParser(prog="algotrace connect", description="登录 HOJ，取得比赛的成绩和代码")
     ap.add_argument("url", help="比赛页面的网址")
-    ap.add_argument("--out", default="data", help="存放的文件夹，默认 data")
-    ap.add_argument("--once", action="store_true", help="只取一次就退出")
+    ap.add_argument("--out", default="data", help="数据文件夹，默认 data")
+    ap.add_argument("--once", action="store_true", help="取得一次后退出")
     args = ap.parse_args(argv)
     try:
         base, cid = parse_url(args.url)
         site = urlsplit(base)
         if site.scheme == "http" and site.hostname not in ("localhost", "127.0.0.1", "::1"):
-            print("注意：这个网址不是 https，密码会明文经过网络。")
-            if input("仍然继续请输入 y：").strip().lower() != "y":
+            print("注意：该网址未使用 https，密码将以明文传输。")
+            if input("输入 y 继续：").strip().lower() != "y":
                 return
         client = HojClient(base)
         folder = place(args.out, base, cid)
@@ -241,7 +241,7 @@ def main(argv, page):
                 say(f"[错误] 登录：{e}")
                 if args.once or not left or os.environ.get("HOJ_TOKEN") or os.environ.get("HOJ_PASSWORD"):
                     sys.exit(1)
-                print("请再输入一次。")
+                print("请重新输入。")
         say(f"已登录。数据存放在 {folder.resolve()}")
         while True:
             try:
@@ -250,7 +250,7 @@ def main(argv, page):
                 say(f"[错误] {e}")
                 if args.once:
                     sys.exit(1)
-            if args.once or input("按回车再取一次，输入 q 退出：").strip().lower() == "q":
+            if args.once or input("按回车重新取得，输入 q 退出：").strip().lower() == "q":
                 return
     except (HojError, ExportError, classroom.ClassroomError) as e:
         sys.exit(f"[错误] {e}")

@@ -33,14 +33,14 @@ class Desk:
     def choose(self, text, create=False):
         folder = Path(str(text or "").strip().strip('"'))
         if not str(text or "").strip() or not folder.is_absolute():
-            raise ClassroomError("请填写完整的位置，例如 D:\\题目")
+            raise ClassroomError("请填写完整路径，例如 D:\\题目")
         if not folder.is_dir():
             if not create or folder.exists():
-                raise ClassroomError(f"没有文件夹 {folder}")
+                raise ClassroomError(f"未找到文件夹 {folder}")
             try:
                 folder.mkdir(parents=True)
             except OSError as e:
-                raise ClassroomError(f"不能新建 {folder}：{e.strerror}") from None
+                raise ClassroomError(f"无法新建文件夹 {folder}：{e.strerror}") from None
         if str(folder) != self.folder():
             self.stop()
         self.keep(lambda d: {**d, "folder": str(folder)})
@@ -85,7 +85,7 @@ class Desk:
     def open(self):
         folder = self.folder()
         if not folder:
-            raise ClassroomError("请先选题目文件夹")
+            raise ClassroomError("请先选择题目文件夹")
 
         def work(say):
             self.stop()

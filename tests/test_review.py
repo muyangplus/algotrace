@@ -184,7 +184,7 @@ class Flow(unittest.TestCase):
         self.assertTrue(R.review(self.folder, "S1-B-1.cpp", ask=Fake(answer(STUDENT), answer(FIXED)))["ok"])
         r = R.review(self.folder, "S1-B-1.cpp", ask=Fake(answer(STUDENT), answer(STUDENT)))
         self.assertFalse(r["ok"])
-        self.assertIn("没有全部通过", R.verdict(r))
+        self.assertIn("未全部通过", R.verdict(r))
 
     def test_wrong_brute_is_rejected(self):
         with self.assertRaisesRegex(R.ReviewError, "备题失败"):
@@ -205,7 +205,7 @@ class Flow(unittest.TestCase):
     def test_risky_code_is_not_run(self):
         (self.folder / "code/S1-B-2.cpp").write_text("#include <cstdlib>\nint main(){system(\"x\");}", "utf-8")
         r = R.review(self.folder, "S1-B-2.cpp", ask=Fake(answer(FIXED)))
-        self.assertIn("启动别的程序", r["before"]["error"])
+        self.assertIn("启动其他程序", r["before"]["error"])
 
     def test_page(self):
         studio = Studio(self.folder)
@@ -259,7 +259,7 @@ class Cli(unittest.TestCase):
 
     def test_not_signed_in(self):
         with mock.patch.object(claude_cli.shutil, "which", lambda n: None):
-            with self.assertRaisesRegex(claude_cli.ClaudeError, "没有找到 claude"):
+            with self.assertRaisesRegex(claude_cli.ClaudeError, "未找到 claude"):
                 claude_cli.ask("", "")
 
 
