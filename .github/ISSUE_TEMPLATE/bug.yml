@@ -1,0 +1,49 @@
+name: 提交 bug
+description: 某个功能出错，或结果与文档不一致
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        issue 是公开的。请先去掉学生姓名、账号、成绩和代码，以及密码、令牌、Cookie 和站点地址。
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 写明预期的结果与实际的结果。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 重现步骤
+      description: 运行的命令或点击的位置。尽量用 tools/make_mock.py 生成的模拟比赛重现。
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 报错原文
+      description: 直接粘贴文字。
+      render: text
+  - type: input
+    id: environment
+    attributes:
+      label: 本机环境
+      description: 操作系统、Python 版本，以及算迹的提交编号（git rev-parse --short HEAD）。
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: 数据来源
+      description: HOJ、Hydro 或算衡，以及它的版本。只在取得数据或核对榜单出错时填写。
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 已经去掉学生信息、凭据和站点地址。
+          required: true
+        - label: 已经搜索过，没有相同的 issue。
+          required: true
