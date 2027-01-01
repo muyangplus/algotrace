@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -154,6 +155,15 @@ def version():
         return None
     found = re.search(r"\d+\.\d+\.\d+\S*", r.stdout.decode("utf-8", "replace"))
     return found[0] if r.returncode == 0 and found else None
+
+
+def operations():
+    """-> 算砚对外接口的名称；没有安装，或版本太旧没有对外接口时是空的。"""
+    with tempfile.TemporaryDirectory() as empty:
+        try:
+            return tuple(call(empty, "info", wait=15)["operations"])
+        except (ClassroomError, KeyError, TypeError):
+            return ()
 
 
 def confirmed(question):

@@ -22,6 +22,7 @@ def api(name, q):
     def bad(error, message, **more): return {"ok": False, "error": error, "message": message, **more}
     links = [{"id": "school", "name": "学校", "oj": "hoj", "base": "https://oj.example.com", "user": "root", "signedIn": bool(saved), "rules": ["oi", "acm"], "places": True},
              {"id": "exam", "name": "机房", "oj": "syncoj", "base": "http://10.0.0.5:8000", "user": "", "signedIn": False, "rules": [], "places": True}]
+    if name == "info": return {"ok": True, "operations": ["info", "publish"]}
     if name == "connections": return {"ok": True, "connections": links}
     if name == "contests": return {"ok": True, "contests": [{"id": "c1", "title": "模拟赛", "problems": ["apple"]}, {"id": "c2", "title": "同名", "problems": []}, {"id": "c3", "title": "同名", "problems": []}]}
     if login is None and saved != "good": return bad("login", "还没有登录")
@@ -134,7 +135,9 @@ class Service(Base):
         self.assertIn("7：一班", self.quiet(algohone_service.sites, self.root, "school"))
 
     def test_bad_answers(self):
+        self.assertEqual(algohone_service.operations(), ("info", "publish"))
         with mock.patch.dict(os.environ, {"OLD": "1"}), self.assertRaisesRegex(ClassroomError, "版本太旧"):
+            self.assertEqual(algohone_service.operations(), ())
             algohone_service.call(self.root, "info")
         with mock.patch.object(algohone_service, "command", lambda: [sys.executable, "-c", "print('x')"]), \
                 self.assertRaisesRegex(ClassroomError, "看不懂"):
@@ -156,13 +159,18 @@ class Service(Base):
             algohone.main(["sites", str(self.root / "none")])
 
     def test_plugins(self):
-        def one(version):
-            entry = {**next(p for p in plugins.CATALOG if p["id"] == "algohone"), "probe": lambda: version}
+        def one(version, has=("info", "publish", "create-contest")):
+            entry = {**next(p for p in plugins.CATALOG if p["id"] == "algohone"), "probe": lambda: version, "operations": lambda: has}
             return plugins.status([entry])[0]
         self.assertTrue(one("0.10.0")["ready"])
         self.assertTrue(one("0.10.0-beta.1")["ready"])
         self.assertIn("plugins install algohone", one(None)["help"])
-        self.assertIn("现在是 0.9.0", one("0.9.0")["help"])
+        self.assertIn("现在是 0.7.9", one("0.7.9")["help"])
+        # 测试版的版本号比正式版小，按实际有的接口判断
+        self.assertEqual((one("0.10.0-beta.20270102")["missing"], one("0.10.0-beta.20270102")["help"]), ({}, ""))
+        old = one("0.9.0", ())
+        self.assertEqual((old["ready"], list(old["can"]), list(old["missing"])), (True, ["pick"], ["publish", "contest"]))
+        self.assertIn("还不能发布题目、创建比赛", old["help"])
         self.assertTrue(plugins.status([p for p in plugins.CATALOG if p["id"] == "algogauge"])[0]["ready"])
 
     def test_output_through_pipe(self):

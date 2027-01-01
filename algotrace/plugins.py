@@ -2,6 +2,7 @@
 
 清单是固定的，不从外面加载代码。缺少一个程序，只是少了它的功能，其他功能照常使用。
 界面按 --json 的结果决定显示哪些按钮：ready 为 false 时显示 help，不显示 can 里的功能；always 里的不受影响。
+装了但有的功能这个版本还没有时，ready 仍是 true，没有的功能从 can 移到 missing，help 说明怎样更新。
 """
 import argparse
 import json
@@ -14,8 +15,10 @@ from .classroom import ClassroomError
 CATALOG = (
     {"id": "hoj", "name": "HOJ", "can": {"fetch": "登录后取得比赛"}},
     {"id": "hydro", "name": "Hydro", "can": {"import": "导入下载的比赛文件"}},
-    {"id": "algohone", "name": "算砚 AlgoHone", "page": "出题、验题、造数据", "probe": algohone_service.version, "since": (0, 10, 0),
+    {"id": "algohone", "name": "算砚 AlgoHone", "page": "出题、验题、造数据", "probe": algohone_service.version, "since": (0, 8, 0),
      "always": {"link": "使用题目资料"}, "can": {"pick": "按弱点组卷", "publish": "发布题目", "contest": "创建比赛"},
+     # 这几项要看算砚实际有没有对应的接口，不按版本号猜，测试版也能认对
+     "operations": algohone_service.operations, "needs": {"publish": "publish", "contest": "create-contest"},
      "install": algohone_install, "help": "可以由算迹安装：" + algohone_service.INSTALL},
     {"id": "algogauge", "name": "算衡 AlgoGauge（原 SyncOJ）", "can": {"exam": "取得模拟考的成绩和代码", "create": "新建场次"}},
 )
@@ -34,11 +37,17 @@ def status(catalog=CATALOG):
             ready = version is not None and number(version) >= p["since"]
             if version and not ready:
                 hint = f"现在是 {version}，需要 {'.'.join(map(str, p['since']))} 或更高版本，请更新：{algohone_service.INSTALL}"
-        out.append({"id": p["id"], "name": p["name"], "ready": ready, "version": version, "can": p["can"],
+        needs = p.get("needs", {}) if ready else {}
+        has = p["operations"]() if needs else ()
+        missing = {k: p["can"][k] for k, name in needs.items() if name not in has}
+        if missing:
+            hint = f"现在是 {version}，还不能{'、'.join(missing.values())}，要 0.10.0 或更高版本。更新：{algohone_service.INSTALL}"
+        out.append({"id": p["id"], "name": p["name"], "ready": ready, "version": version, "can": {k: v for k, v in p["can"].items() if k not in missing},
+                    "missing": missing,
                     "always": p.get("always", {}), "page": p.get("page"),
                     # 能不能由算迹安装，以及算迹装的版本；是教师自己装的时为 None
                     "installable": "install" in p, "own": (p["install"].current() or {}).get("version") if "install" in p else None,
-                    "help": "" if ready else hint})
+                    "help": "" if ready and not missing else hint})
     return out
 
 

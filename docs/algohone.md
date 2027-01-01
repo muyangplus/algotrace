@@ -25,7 +25,7 @@ python -m algotrace plugins install algohone
 
 卸载用 `python -m algotrace plugins uninstall algohone`，只删除程序，题目、站点连接和比赛计划都会保留。
 
-自己用 `npm install -g @muyangplus/algohone` 装过 0.10.0 或更高版本的，可以直接使用。
+自己用 `npm install -g @muyangplus/algohone` 装过的可以直接使用，要 0.8.0 或更高版本；发布题目和创建比赛要 0.10.0 或更高版本，测试版也可以。
 
 ## 在网页里使用算砚
 
