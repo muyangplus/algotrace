@@ -2,6 +2,8 @@
 
 本文说明怎样打开算迹的网页，以及各个页面能做什么。
 
+![备赛组的首页（模拟数据）](images/home.png)
+
 ```bash
 python -m algotrace web                 # 打开 data 文件夹里的比赛
 python -m algotrace web <文件夹>        # 比赛存放在别的位置

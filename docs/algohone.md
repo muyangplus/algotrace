@@ -29,6 +29,8 @@ python -m algotrace plugins install algohone
 
 ## 在网页里使用算砚
 
+![嵌在算迹里的算砚（模拟数据）](images/problems.png)
+
 打开[网页](web.md)，选左侧的“题目”：
 
 1. 还没有安装时，点“一键安装”，效果与上面的命令相同。
