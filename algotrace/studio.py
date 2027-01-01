@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 from . import claude_api, claude_cli
 from .claude_cli import ClaudeError
 from .local import LocalHandler
-from .review import ReviewError, prepare, review, verdict
+from .review import ReviewError, check_open, prepare, review, verdict
 
 NAME = re.compile(r"(S\d+)-(\w+)-(\d+)\.(c|cpp)")
 
@@ -51,13 +51,15 @@ class Way:
 
 
 class Studio:
-    def __init__(self, folder, way=None, token=None, people=None):
+    def __init__(self, folder, way=None, token=None, people=None, note=None):
         """people 是场内编号 -> 全部比赛里的编号，平台里显示后者。"""
         self.folder, self.way, self.people = folder, way or Way(), people or {}
+        self.note = note
         self.token = token or secrets.token_urlsafe(24)
 
     def list(self):
         found = listing(self.folder)
+        found["note"], found["solo"] = self.note or found["note"], bool(self.note)
         for x in found["items"]:
             x["who"] = self.people.get(x["who"], x["who"])
         found["items"].sort(key=lambda x: (x["problem"], int(x["who"][1:]), x["no"]))
@@ -158,6 +160,10 @@ def main(argv):
     folder = Path(args.folder)
     if not (folder / "contest.json").exists():
         sys.exit("[错误] 这个文件夹里没有比赛数据，请先用 connect 取得。")
+    try:
+        check_open(folder)
+    except ReviewError as e:
+        sys.exit(f"[错误] {e}")
     studio = Studio(folder, Way(args.engine, args.model, args.effort))
     if args.engine == "api" and claude_api.host():
         print(f"注意：代码会发给 {claude_api.host()}，不是 Claude 官方接口。")

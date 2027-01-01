@@ -21,14 +21,14 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from . import classroom, plans, problems, publish, routes
+from . import classroom, personal, plans, problems, publish, review, routes
 from .classroom import ClassroomError
 from .local import POLICY
 from .studio import ReviewHandler, Studio, Way
 
 REVIEW_POLICY = POLICY.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
 PAGES = Path(__file__).with_name("pages")
-FILES = {"/": ("app.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/works.js": ("works.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
+FILES = {"/": ("app.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/works.js": ("works.js", "text/javascript"), "/me.js": ("me.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
 
 
 class Web:
@@ -44,6 +44,7 @@ class Web:
         problems.routes(self)
         self.works = publish.Works(self)
         publish.routes(self)
+        personal.routes(self)
 
     def route(self, method, path, lock=True):
         """登记一个接口。lock=False 的不占用 web.lock，用在要等别的程序的接口上，免得其他页面跟着等；它读写数据文件时自己加锁。"""
@@ -57,15 +58,16 @@ class Web:
         return add
 
     def studio(self, contest):
-        """一场比赛的代码讲评；没有代码时返回 None。"""
+        """一场比赛的代码讲评；没有代码，或者还没到能讲评的时候，返回 None。"""
         with self.lock:
-            if contest not in {f.name for _, f in classroom.traces(self.root)} or not plans.files(self.root, contest):
+            if contest not in {f.name for _, f in classroom.traces(self.root)} or not plans.files(self.root, contest) or review.locked(self.root / contest):
                 return None
             owner, folder = classroom.register(self.root).owner, self.root / contest
             people = {local: owner[a] for local, a in classroom.accounts(folder).items() if a in owner}
             for local in {s.name.split("-")[0] for s in (folder / "code").glob("S*")} - set(people):
                 people[local] = owner.get((contest, local), local)
-            return Studio(folder, self.way, self.token, people)
+            return Studio(folder, self.way, self.token, people,
+                          "只有你自己的代码，姓名不发给 Claude" if personal.Me(self.root).on else None)
 
     def handler(web):
         class Handler(ReviewHandler):

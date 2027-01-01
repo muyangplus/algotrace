@@ -17,6 +17,8 @@ from urllib import error, parse, request
 PAGE = 100
 INTERVAL = 0.1          # 逐份读代码时的间隔，避免给站点压力
 RETRY = (2, 5, 10)      # 读取失败后，等这么多秒再试
+#: 站点关掉看代码时，代码字段里是这段话，不是代码
+HIDDEN = "Because the super administrator has enabled the function of not viewing the submitted code"
 
 
 class HojError(Exception):
@@ -40,9 +42,21 @@ def parse_url(text):
     return m[1] + (m[2] or ""), int(m[3])
 
 
+def parse_site(text):
+    """站点里任何一个网页的网址 -> 站点地址。"""
+    if "/contest/" in text:
+        return parse_url(text)[0]
+    m = re.match(r"(https?://[^/?#\s@]+)(/[^?#\s]*)?(?:[?#]|$)", text.strip())
+    if not m:
+        raise HojError("请填写 HOJ 的网址，例如 https://oj.example.com")
+    return (m[1] + re.sub(r"/(home|problem|contest|training|status|user-home|setting|group)(/.*)?$", "", m[2] or "")).rstrip("/")
+
+
 class HojClient:
     def __init__(self, base, timeout=30):
         self.base, self.timeout, self._token = base.rstrip("/"), timeout, None
+        self.uid = self.username = None
+        self.root = False
         self._opener = request.build_opener(NoRedirect)
 
     def _call(self, method, path, params=None, body=None):
@@ -81,7 +95,7 @@ class HojClient:
         if not isinstance(answer, dict) or "status" not in answer:
             raise HojError(f"{path}：返回的不是 HOJ 的数据（HTTP {code}），可能是访问太频繁被拦下，或网址不对。")
         if answer["status"] != 200:
-            raise HojError(f"{path}：{answer.get('msg') or answer['status']}", final=answer["status"] in (401, 404))
+            raise HojError(f"{path}：{answer.get('msg') or answer['status']}", final=answer["status"] in (401, 403, 404))
         # 登录成功，或令牌快过期时，服务端在响应头里给新令牌
         if got.get("Authorization") and (path == "login" or got.get("Refresh-Token") == "true"):
             self._token = got["Authorization"]
@@ -89,13 +103,28 @@ class HojClient:
 
     def login(self, username, password):
         self._token = None
-        self._call("POST", "login", body={"username": username, "password": password})
+        found = self._call("POST", "login", body={"username": username, "password": password}) or {}
         if not self._token:
             raise HojError("登录后没有拿到令牌。")
+        self.uid, self.username = found.get("uid"), found.get("username")
+        self.root = "root" in (found.get("roleList") or [])
 
     def use_token(self, token):
         self._token = token
-        self._call("GET", "get-user-auth-info")
+        self.root = "root" in ((self._call("GET", "get-user-auth-info") or {}).get("roles") or [])
+        try:
+            home = self._call("GET", "get-user-home-info") or {}
+        except HojError as e:
+            if not e.final:
+                raise
+            home = {}
+        self.uid, self.username = home.get("uid"), home.get("username")
+
+    def manages(self, contest):
+        """当前账号能不能管理这场比赛：超级管理员、创建者、团队比赛的团队管理员。与 HOJ 判断能否看全部代码的条件相同。"""
+        if self.root or self.username and contest.get("author") == self.username:
+            return True
+        return bool(contest.get("gid")) and self._call("GET", "get-group-auth", {"gid": contest["gid"]}) == 5
 
     def _pages(self, read):
         page = 1
@@ -107,11 +136,30 @@ class HojClient:
                 return
             page += 1
 
-    def contest(self, cid):
-        """比赛的全部数据，格式见 hoj.py。"""
+    def contests(self, page=1, keyword="", size=20):
+        """站点上公开的比赛，还没结束的在前。团队比赛不在里面。-> (比赛, 总数)"""
+        found = self._call("GET", "get-contest-list", {"limit": size, "currentPage": page, **({"keyword": keyword} if keyword else {})}) or {}
+        return found.get("records") or [], int(found.get("total") or 0)
+
+    def joined(self, cid):
+        """自己在这场比赛里交过没有；没有权限进去就是没有。"""
+        time.sleep(INTERVAL)
+        try:
+            return bool((self._once("GET", "contest-submissions", {**self._mine(cid, True), "limit": 1, "currentPage": 1}, None) or {}).get("total"))
+        except HojError as e:
+            if e.final:
+                return False
+            raise
+
+    @staticmethod
+    def _mine(cid, mine):
+        return {"contestID": cid, "onlyMine": "true" if mine else "false", "beforeContestSubmit": "false",
+                "completeProblemID": "false", "containsEnd": "false"}
+
+    def contest(self, cid, mine=False):
+        """比赛的全部数据，格式见 hoj.py。mine 是只取自己的提交；榜单仍是全部，用来算平均和名次。"""
         submissions = {r["submitId"]: r for r in self._pages(lambda page: self._call("GET", "contest-submissions", {
-            "contestID": cid, "limit": PAGE, "currentPage": page, "onlyMine": "false",
-            "beforeContestSubmit": "false", "completeProblemID": "false", "containsEnd": "false"}))}
+            **self._mine(cid, mine), "limit": PAGE, "currentPage": page}))}
         # 当前账号会在榜单里重复出现
         rank = {r["uid"]: r for r in self._pages(lambda page: self._call("POST", "get-contest-rank", body={
             "cid": cid, "limit": PAGE, "currentPage": page, "forceRefresh": True, "removeStar": False,
@@ -125,11 +173,24 @@ class HojClient:
 
     def problem(self, cid, label):
         data = self._call("GET", "get-contest-problem-details", {"cid": cid, "displayId": label, "containsEnd": "false"})
-        tags = [t.get("name") for t in (data or {}).get("tags") or [] if isinstance(t, dict) and t.get("name")]
-        return {**((data or {}).get("problem") or {}), "tags": tags}
+        return {**((data or {}).get("problem") or {}), "tags": self._tags(data)}
+
+    @staticmethod
+    def _tags(data):
+        return [t.get("name") for t in (data or {}).get("tags") or [] if isinstance(t, dict) and t.get("name")]
+
+    def public_tags(self, problem):
+        """公开题库里这道题的标签；题目不公开时是空的。"""
+        try:
+            return self._tags(self._call("GET", "get-problem-detail", {"problemId": problem}))
+        except HojError as e:
+            if e.final:
+                return []
+            raise
 
     def code(self, submit_id):
         """一份代码；账号没有权限时是 None。"""
         time.sleep(INTERVAL)
         data = self._call("GET", "get-submission-detail", {"submitId": submit_id})
-        return ((data or {}).get("submission") or {}).get("code")
+        text = ((data or {}).get("submission") or {}).get("code")
+        return None if text and " ".join(text.split()).startswith(HIDDEN) else text

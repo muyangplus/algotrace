@@ -16,6 +16,7 @@ from .review import section, tag
 TOPICS = json.loads(Path(__file__).with_name("topics.json").read_text("utf-8"))
 GROUP = {t["name"]: t["group"] for t in TOPICS}
 CAUSES = ("思路不对", "漏了情况", "变量问题", "算得太慢", "写错了")
+HIDDEN = {"topics": [], "difficulty": None, "source": "", "ok": False}     # 比赛结束前的题目
 OJ, CLAUDE, TEACHER = "OJ 标签", "Claude 判断", "教师"
 
 
@@ -83,6 +84,13 @@ class People:
             self.list.append({"id": self.new(), "accounts": [account]})
             self.index()
         return self.owner[account]
+
+    def same(self, account):
+        """个人使用：各站点的账号都是同一个人。"""
+        if account not in self.owner and self.list:
+            self.list[0]["accounts"].append(account)
+            self.index()
+        return self.id(account)
 
     def save(self):
         from .connect import dump
@@ -293,7 +301,9 @@ def load(root, only=None):
             continue
         contests.append({
             "id": folder.name, "title": trace["title"], "begin": trace["begin"], "rule": trace["rule"],
-            "problems": [{"label": p["label"], "title": p["title"], **topics.get(folder, p["label"])} for p in trace["problems"]],
+            # 比赛没结束时不显示知识点，这场也就不计入弱点
+            "problems": [{"label": p["label"], "title": p["title"], **(HIDDEN if trace.get("locked") else topics.get(folder, p["label"]))} for p in trace["problems"]],
+            "locked": bool(trace.get("locked")), "end": trace["end"], **({"overall": trace["overall"]} if trace.get("overall") else {}),
             "scores": scores, "reviews": done, "checked": trace["checked"], "mismatches": len(trace["mismatches"]),
             "matched": bool(known)})
     order = {p["id"] for c in contests for p in people.list if p["id"] in c["scores"]}
