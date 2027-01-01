@@ -107,9 +107,16 @@ PREPARE_ASK = """<statement>
 """
 
 
+def statement_of(folder, label):
+    path = folder / "problems" / f"{label}.md"
+    if not path.exists():
+        raise ReviewError(f"没有题面。请把题面存成 {path}")
+    return path.read_text("utf-8")
+
+
 def prepare(folder, label, say=lambda s: None, model="opus", ask=ask):
     """-> {"unique", "brute", "gen", "usage"}，结果存在 prep/<题号>.json。"""
-    statement = (folder / "problems" / f"{label}.md").read_text("utf-8")
+    statement = statement_of(folder, label)
     std, _ = given(folder, label)
     key = hashlib.sha256((statement + "\0" + std).encode()).hexdigest()
     path = folder / "prep" / f"{label}.json"
@@ -352,7 +359,7 @@ def _review(folder, name, on, model, effort, ask, pool):
     if m[4] not in ("cpp", "c"):
         raise ReviewError("现在只支持 C 和 C++ 代码")
     label, code = m[2], path.read_text("utf-8")
-    statement = (folder / "problems" / f"{label}.md").read_text("utf-8")
+    statement = statement_of(folder, label)
     prep = prepare(folder, label, lambda s: on("step", s), model, ask)
     lap("备题")
     std, data = given(folder, label)

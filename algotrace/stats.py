@@ -25,7 +25,8 @@ def rates(contest, problems=None, who=None):
     """一场比赛里，选中的题和学生的全部得分率。"""
     labels = [p["label"] for p in (contest["problems"] if problems is None else problems)]
     people = everyone(contest) if who is None else [who] if who in contest["scores"] else []
-    return [contest["scores"][x][label] or 0 for x in people for label in labels]
+    rows = [contest["scores"][x] for x in people]
+    return [row[label] or 0 for row in rows for label in labels if label in row]
 
 
 def rate(contest, who=None):
@@ -33,9 +34,14 @@ def rate(contest, who=None):
     return fmean(got) if got else None
 
 
+def unlimited(contest):
+    """不管班级，所有参加的人。"""
+    return {k: v for k, v in contest.items() if k != "members"}
+
+
 def peers(contest):
     """学生和谁比：当天的成员；那天班里没有人参加，就和所有参加的人比。"""
-    return contest if everyone(contest) else {k: v for k, v in contest.items() if k != "members"}
+    return contest if everyone(contest) else unlimited(contest)
 
 
 def rank(contest, who):
@@ -73,7 +79,7 @@ def by_topic(contests, who=None):
             cells.append(fmean(here) if here else None)
             got += here
             problems += [{"contest": c["id"], "label": p["label"], "title": p["title"], "difficulty": p["difficulty"],
-                          "rate": fmean(rates(c, [p], who)), "average": fmean(rates(peers(c), [p]))} for p in found]
+                          "rate": fmean(rates(c, [p], who)), "average": fmean(rates(peers(c), [p]) or rates(unlimited(c), [p]))} for p in found]
         if got:
             value = fmean(got)
             out.append({"topic": name, "rate": value, "cells": cells, "problems": problems,
@@ -86,7 +92,7 @@ def weak(contests, who=None):
     whole = {x["topic"]: x["rate"] for x in by_topic(contests)}
     if who is not None:
         # 班里没有考过这个知识点时，和所有参加的人比
-        whole = {**{x["topic"]: x["rate"] for x in by_topic([{k: v for k, v in c.items() if k != "members"} for c in contests])}, **whole}
+        whole = {**{x["topic"]: x["rate"] for x in by_topic([unlimited(c) for c in contests])}, **whole}
     index, out = {c["id"]: c for c in contests}, []
     for entry in by_topic(contests, who):
         if not entry["weak"]:
@@ -95,6 +101,8 @@ def weak(contests, who=None):
         for p in entry["problems"]:
             c = index[p["contest"]]
             for x in everyone(c) if who is None else [who]:
+                if p["label"] not in c["scores"][x]:
+                    continue
                 v = c["scores"][x][p["label"]]
                 lost["没有提交" if v is None else "0 分" if v <= EPS else "部分分"] += 1 - (v or 0)
                 note = c["reviews"].get((x, p["label"]))

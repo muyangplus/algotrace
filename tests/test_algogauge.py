@@ -1,0 +1,211 @@
+import contextlib
+import hashlib
+import io
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from unittest import mock
+from urllib.parse import parse_qs, urlsplit
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from algotrace import algogauge, classroom, stats  # noqa: E402
+from algotrace.classroom import ClassroomError  # noqa: E402
+from algotrace.review import ReviewError, statement_of  # noqa: E402
+
+TOKEN = "syncoj_test"
+CODES = {11: "// 张三 写的\nint main(){return 1;}\n".encode("gbk"), 12: b"int main(){return 2;}\n", 13: b"int main(){return 3;}\n",
+         14: b"int main(){return 4;}\n", 21: b"int main(){return 5;}\n", 31: b"int main(){return 6;}\n"}
+
+
+def version(i, problem, minute, judge=None, **more):
+    score = None if judge is None else {"status": "done", "outcome": "AC" if judge == 100 else "WA", "score": judge, "max_score": 100}
+    return {"id": i, "rel_path": f"{problem}/{problem}.cpp", "sha256": hashlib.sha256(CODES[i]).hexdigest(), "problem": problem,
+            "received_at": f"2026-12-20T08:{minute:02}:00Z", "judge": score, "current": False, "in_matrix": False, **more}
+
+
+def cell(problem, score, full=100, submitted=True, **more):
+    return {"problem": problem, "score": score, "max_score": full, "submitted": submitted, "parse_status": "ok", **more}
+
+
+def row(i, no, name, *cells):
+    return {"player_id": i, "player_no": no, "player_name": name, "cells": list(cells)}
+
+
+CONTESTS = [{"id": 1, "name": "模拟考 1", "status": "closed", "starts_at": "2026-12-20T08:00:00Z", "ends_at": "2026-12-20T12:00:00Z"},
+            {"id": 2, "name": "模拟考 2", "status": "running", "starts_at": None, "ends_at": None}]
+ROWS = {1: [row(1, "S001", "张三", cell("sum", 100), cell("sort", 0)),
+            row(2, "S002", "李四", cell("sum", None, None)),
+            row(3, "S003", "王五", cell("sum", None, None, False), cell("sort", None, None, False))],
+        2: [row(4, "S001", "张三", cell("sum", 30)), row(5, "S002", "赵六", cell("sum", 40, submitted=False))]}
+VERSIONS = {1: [version(11, "sum", 1, 0), version(12, "sum", 2), version(13, "sum", 3, 100, current=True, in_matrix=True),
+                version(14, "sort", 4, 50, current=True, in_matrix=True)],
+            2: [version(21, "sum", 5, current=True)], 4: [version(31, "sum", 6, 30, current=True, in_matrix=True)]}
+
+
+class Fake(BaseHTTPRequestHandler):
+    """模拟算衡：每页最多 2 条，只认取数据用到的接口。"""
+    gone, seen = set(), []
+    integration = True
+
+    def log_message(self, *args):
+        pass
+
+    def send(self, body, status=200):
+        body = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        url = urlsplit(self.path)
+        q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        Fake.seen.append((url.path, self.headers.get("Authorization")))
+
+        def listed(items):
+            at = int(q["offset"])
+            self.send({"items": items[at:at + 2], "total": len(items)})
+
+        if url.path == "/healthz":
+            return self.send({"version": "0.15.0", **({"integration_api": 1} if Fake.integration else {})})
+        if self.headers.get("Authorization") != f"Bearer {TOKEN}":
+            code = "access_token_expired" if "old" in self.headers.get("Authorization", "") else "access_token_invalid"
+            return self.send({"detail": "x", "code": code}, 401)
+        part = url.path.removeprefix("/api/v1/admin/contests").strip("/").split("/")
+        if part == [""]:
+            return listed(CONTESTS if q["archived"] == "false" else [])
+        cid = int(part[0])
+        if part[1:] == ["scores"]:
+            return self.send({"columns": [{"ident": "sum", "title": "求和"}, {"ident": "sort", "title": None}], "rows": ROWS[cid]})
+        if part[1:] == ["judge", "versions"]:
+            return listed(VERSIONS[int(q["player_id"])])
+        if part[-1] == "content":
+            i = int(part[3])
+            return self.send({"detail": "x", "code": "gone"}, 410) if i in Fake.gone else self.send(CODES[i])
+        self.send({"detail": "没有这个接口"}, 404)
+
+
+class AlgoGaugeTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = HTTPServer(("127.0.0.1", 0), Fake)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.url = f"http://127.0.0.1:{cls.server.server_port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        Fake.gone, Fake.seen, Fake.integration = set(), [], True
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def run_main(self, *argv, token=TOKEN):
+        out = io.StringIO()
+        with mock.patch.dict("os.environ", {"ALGOGAUGE_TOKEN": token}), contextlib.redirect_stdout(out):
+            algogauge.main(list(argv), lambda trace: "<html>")
+        return out.getvalue()
+
+    def fetch(self, cid, *more):
+        out = self.run_main("fetch", self.url + "/contests", str(cid), "--out", str(self.root), *more)
+        return next(self.root.glob(f"*-{cid}")), out
+
+    def test_list(self):
+        out = self.run_main("list", self.url)
+        self.assertIn("1：模拟考 1，已结束", out)
+        self.assertIn("2：模拟考 2，进行中", out)
+        self.assertEqual(Fake.seen[0], ("/healthz", None))      # 先看版本，这一步不带令牌
+
+    def test_fetch(self):
+        folder, out = self.fetch(1)
+        trace = json.loads((folder / "trace.json").read_text("utf-8"))
+        self.assertEqual([p["label"] for p in trace["problems"]], ["sum", "sort"])
+        one, two = trace["students"]                            # 没参加的不在里面
+        self.assertEqual([s["score"] for s in one["problems"]["1"]["submissions"]], [0, None, 100])
+        self.assertEqual(one["problems"]["1"]["counted"], 2)
+        self.assertEqual((one["problems"]["2"]["score"], trace["checked"]), (0, 2))
+        self.assertEqual([m["pid"] for m in trace["mismatches"]], [2])      # 版本 50 分，成绩表 0 分
+        self.assertIsNone(two["problems"]["1"]["score"])        # 没有分数不是 0 分
+        self.assertIn("1 份代码还没有分数", out)
+        self.assertIn("sum、sort 的题面", out)
+        # 没评测过的中间版本不取；GBK 认得出；注释里的姓名去掉
+        self.assertEqual(sorted(p.name for p in (folder / "code").iterdir()),
+                         ["S1-sort-1.cpp", "S1-sum-1.cpp", "S1-sum-3.cpp", "S2-sum-1.cpp"])
+        for path in folder.rglob("*"):
+            if path.is_file():
+                text = path.read_text("utf-8")
+                self.assertNotIn(TOKEN, text)
+                if "private" not in path.parts:
+                    self.assertNotIn("张三", text)
+                    self.assertNotIn("S001", text)
+        with self.assertRaisesRegex(ReviewError, "没有题面"):
+            statement_of(folder, "sum")
+
+        Fake.seen = []                                          # 再取一次不重复下载
+        self.assertIn("新取得 0 份", self.fetch(1)[1])
+        self.assertFalse([p for p, _ in Fake.seen if p.endswith("content")])
+
+    def test_ungraded_is_not_zero(self):
+        self.fetch(1)
+        contest, = classroom.load(self.root)["contests"]
+        self.assertEqual(contest["scores"], {"S1": {"sum": 1, "sort": 0}, "S2": {"sort": None}})    # sum 没评测，sort 没提交
+        self.assertEqual(contest["id"].rsplit("-", 1)[1], "1")
+
+        # 班里只有 S2 时，sum 没有人有分数，平均改用所有参加的人
+        contest["members"] = ["S2"]
+        for p in contest["problems"]:
+            p.update(ok=True, topics=["求和"])
+        self.assertEqual(stats.by_topic([contest], "S1")[0]["problems"][0]["average"], 1)
+        self.assertEqual(stats.rates(contest), [0])
+        self.assertEqual(stats.track([contest], "S1")["contests"][0]["average"], 0)
+
+    def test_same_number_other_person(self):
+        self.fetch(1)
+        folder, out = self.fetch(2)
+        self.assertIn("1 个考号", out)
+        self.assertIn("考试还没有结束", out)
+        names = json.loads((folder / "private" / "names.json").read_text("utf-8"))
+        self.assertEqual({k: v["id"] for k, v in names.items()}, {"S001": "S1", "S002@2": "S3"})
+        self.assertEqual(json.loads((self.fetch(2)[0] / "private" / "names.json").read_text("utf-8")), names)
+
+    def test_lost_code(self):
+        Fake.gone = {13}
+        with mock.patch.dict(CODES, {14: b"broken"}):
+            folder, out = self.fetch(1)
+        self.assertIn("2 份代码取不到或内容不完整", out)
+        Fake.gone = set()
+        self.assertIn("新取得 2 份", self.fetch(1)[1])
+
+    def test_site_name(self):
+        self.assertEqual(self.fetch(1, "--site", "school")[0].name, "school-1")
+        with self.assertRaises(SystemExit):
+            self.fetch(1, "--site", "../x")
+
+    def test_errors(self):
+        for argv, token, text in ((("list", self.url), "bad", "令牌不对"), (("list", self.url), "old", "已经过期"),
+                                  (("list", "10.0.0.5"), TOKEN, "请填写"), (("list", "http://127.0.0.1:1"), TOKEN, "连不上"),
+                                  (("list", self.url), "中文", "令牌里有"),
+                                  (("fetch", self.url, "9", "--out", str(self.root)), TOKEN, "没有场次 9")):
+            with self.subTest(text), self.assertRaisesRegex(SystemExit, text):
+                self.run_main(*argv, token=token)
+        Fake.integration = False
+        with self.assertRaisesRegex(SystemExit, "版本太旧"):
+            self.run_main("list", self.url)
+
+    def test_address(self):
+        self.assertEqual(algogauge.address(" HTTP://10.0.0.5:8000/contests/3?x=1 "), "http://10.0.0.5:8000")
+        for bad in ("http://user:pw@host/", "ftp://x", ""):
+            with self.assertRaises(ClassroomError):
+                algogauge.address(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

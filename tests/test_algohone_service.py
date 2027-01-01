@@ -136,7 +136,7 @@ class Service(Base):
         self.assertTrue(one("0.10.0-beta.1")["ready"])
         self.assertIn("plugins install algohone", one(None)["help"])
         self.assertIn("现在是 0.7.9", one("0.7.9")["help"])
-        self.assertFalse(plugins.status([p for p in plugins.CATALOG if p["id"] == "algogauge"])[0]["ready"])
+        self.assertTrue(plugins.status([p for p in plugins.CATALOG if p["id"] == "algogauge"])[0]["ready"])
 
     def test_output_through_pipe(self):
         """Windows 的管道默认不是 UTF-8，中文也要能写出来。"""
