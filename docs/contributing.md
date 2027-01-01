@@ -22,7 +22,13 @@ node tools/golden_from_hydro.mjs <Hydro 仓库>
 python tools/make_mock.py <文件夹>
 ```
 
-真实的学生姓名、代码和成绩，以及站点地址、密码和令牌，都不要提交到仓库。`data/` 已被 git 忽略。
+真实的学生姓名、代码和成绩，以及站点地址、密码和令牌，都不要提交到仓库，也不要写进 issue 和 PR。`data/` 已被 git 忽略。
+
+## 提交 bug 和改动
+
+- bug 和建议提交到仓库的 issue，按模板填写。安全问题在仓库的 Security 页私下报告。
+- 改动从 `main` 新建分支，提 PR 到 `main`，说明怎样验证过、哪些没有验证。CI 在 Linux 和 Windows 上运行全部测试。
+- 贡献的内容按 [Apache License 2.0](../LICENSE) 授权。
 
 ## 文档
 

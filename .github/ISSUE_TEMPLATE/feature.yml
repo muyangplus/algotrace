@@ -1,0 +1,16 @@
+name: 功能建议
+description: 希望增加或改进某个功能
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: 想完成什么
+      description: 写明使用场景，以及现在卡在哪一步。不要写出真实的学生信息。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 希望怎样改
+      description: 希望支持新的 OJ 时，附上它的接口文档。
