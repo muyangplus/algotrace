@@ -39,6 +39,15 @@ def unlimited(contest):
     return {k: v for k, v in contest.items() if k != "members"}
 
 
+def mean(values):
+    return fmean(values) if values else None
+
+
+def total(contests, who=None):
+    """几场比赛合起来的得分率，每道题一样重。"""
+    return mean([v for c in contests for v in rates(c, who=who)])
+
+
 def peers(contest):
     """学生和谁比：当天的成员；那天班里没有人参加，就和所有参加的人比。"""
     return contest if everyone(contest) else unlimited(contest)
