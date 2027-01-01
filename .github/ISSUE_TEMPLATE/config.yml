@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 私下报告安全问题
+    url: https://github.com/muyangplus/algotrace/security/advisories/new
+    about: 不要在 issue 中写出安全问题的细节。
+  - name: 参与开发
+    url: https://github.com/muyangplus/algotrace/blob/main/docs/contributing.md
+    about: 怎样测试和提交改动。
