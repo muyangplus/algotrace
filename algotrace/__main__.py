@@ -3,6 +3,7 @@
    python -m algotrace connect <HOJ 比赛网址>
    python -m algotrace review <比赛数据文件夹>
    python -m algotrace track [存放比赛的文件夹]
+   python -m algotrace web [存放比赛的文件夹]
    python -m algotrace group list|new|rename|remove|move|undo
    python -m algotrace algohone link|pick|sites|publish|contest <算砚的题目文件夹>
    python -m algotrace algogauge list|fetch <算衡网址>
@@ -13,7 +14,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import algogauge, algohone, connect, hoj, plugins, roster, studio, track
+from . import algogauge, algohone, connect, hoj, plugins, roster, studio, track, web
 from .hydro_export import ExportError, read_export
 from .timeline import build
 
@@ -41,6 +42,8 @@ def main():
         return roster.main(sys.argv[2:])
     if sys.argv[1:2] == ["algogauge"]:
         return algogauge.main(sys.argv[2:], html)
+    if sys.argv[1:2] == ["web"]:
+        return web.main(sys.argv[2:])
     if sys.argv[1:2] == ["plugins"]:
         return plugins.main(sys.argv[2:])
     ap = argparse.ArgumentParser(prog="algotrace", description="还原 Hydro 或 HOJ 比赛每题得分随时间的变化")

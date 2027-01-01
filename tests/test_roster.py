@@ -161,7 +161,9 @@ class Numbers(Base):
         self.assertEqual(Roster(self.root).members, [])
 
 
-class Service(Base):
+class Server(Base):
+    """打开网页服务，给各个接口的测试用。"""
+
     def setUp(self):
         super().setUp()
         contest(self.root, "oj-1", 1, {"S1": [100, 0, 0], "S2": [0, 0, 0]}, {"S1": ("a", "a", "甲"), "S2": ("b", "b", "乙")})
@@ -180,6 +182,8 @@ class Service(Base):
         c.close()
         return r.status, json.loads(text) if r.headers["Content-Type"].startswith("application/json") else text
 
+
+class Service(Server):
     def test_guard(self):
         self.assertEqual(self.call("GET", "/api/roster", **{"X-Token": ""})[0], 403)
         self.assertEqual(self.call("GET", "/api/roster", Host="evil.example")[0], 403)
