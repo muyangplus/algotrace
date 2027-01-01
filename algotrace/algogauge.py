@@ -298,6 +298,13 @@ def sync(client, cid, folder, page, root, say=print):
     return {"new": new, "held": held, "lost": lost, "trace": trace}
 
 
+def place(root, base, cid, name=None):
+    """一场考试的文件夹：站点-场次编号。name 是教师给这台算衡起的名称。"""
+    if name and not re.fullmatch(r"[A-Za-z0-9._]+", name):
+        raise ClassroomError("站点名称只能用英文字母、数字、点和下划线")
+    return Path(root) / f"{name or re.sub(r'[^A-Za-z0-9.]', '_', parse.urlsplit(base).netloc)}-{cid}"
+
+
 def token():
     try:
         found = os.environ.get("ALGOGAUGE_TOKEN") or getpass.getpass("算衡的访问令牌（输入时不显示，不会保存）：").strip()
@@ -323,8 +330,7 @@ def main(argv, page):
         base = address(args.url)
         if base.startswith("http:") and parse.urlsplit(base).hostname not in ("localhost", "127.0.0.1", "::1"):
             print("注意：这个网址不是 https，令牌会明文经过网络。请只在考场内网或其他可信的网络里使用。")
-        if args.action == "fetch" and args.site and not re.fullmatch(r"[A-Za-z0-9._]+", args.site):
-            raise ClassroomError("--site 只能用英文字母、数字、点和下划线")
+        folder = place(args.out, base, args.contest, args.site) if args.action == "fetch" else None
         client = Client(base, token())
         client.check()
         if args.action == "list":
@@ -335,12 +341,9 @@ def main(argv, page):
             if not found:
                 print("这枚令牌没有可以使用的场次。")
             return
-        root = Path(args.out)
-        site = args.site or re.sub(r"[^A-Za-z0-9.]", "_", parse.urlsplit(base).netloc)
-        folder = root / f"{site}-{args.contest}"
         say = logger(folder / "connect.log")
         say(f"数据存放在 {folder.resolve()}")
-        sync(client, args.contest, folder, page, root, say)
+        sync(client, args.contest, folder, page, Path(args.out), say)
     except ClassroomError as e:
         sys.exit(f"[错误] {e}")
     except (KeyError, TypeError) as e:
