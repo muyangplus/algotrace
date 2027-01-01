@@ -129,7 +129,10 @@ class Fetch(Base):
             if "bad" in req.full_url:
                 raise OSError("断网")
             return Answer(b"ok" if "good" in req.full_url else b"o")
-        with mock.patch.object(setup.request, "urlopen", opened):
+        with mock.patch.object(setup.request, "urlopen", opened), mock.patch.object(setup.time, "sleep"):
             self.assertEqual(setup.fetch(["https://bad/x", "https://good/x"]), (b"ok", "https://good/x"))
             with self.assertRaisesRegex(ClassroomError, "(?s)没有改动.*bad：断网.*half：没有下载完整"):
                 setup.fetch(["https://bad/x", "https://half/x"])
+            answers = iter([OSError("断网"), OSError("断网"), Answer(b"ok")])      # 都断过一次，第二轮成功
+            with mock.patch.object(setup.request, "urlopen", side_effect=answers):
+                self.assertEqual(setup.fetch(["https://a/x", "https://b/x"]), (b"ok", "https://a/x"))

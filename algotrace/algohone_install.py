@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import zipfile
 from http.client import HTTPException
 from pathlib import Path, PurePosixPath
@@ -81,9 +82,11 @@ def system_node():
 
 
 def fetch(urls, say=None):
-    """依次尝试几个地址。-> (内容, 用上的地址)"""
-    why = []
-    for url in urls:
+    """依次尝试几个地址，都不行时再试一轮（网络偶尔会断）。-> (内容, 用上的地址)"""
+    why = {}
+    for i, url in enumerate([*urls, *urls]):
+        if i == len(urls):
+            time.sleep(1)
         try:
             with request.urlopen(request.Request(url, headers={"User-Agent": "algotrace"}), timeout=20) as r:
                 total, got, shown, data = int(r.headers.get("content-length") or 0), 0, 0, io.BytesIO()
@@ -102,8 +105,9 @@ def fetch(urls, say=None):
                     raise OSError("没有下载完整")
             return data.getvalue(), url
         except (OSError, HTTPException, ValueError) as e:
-            why.append(f"{url.split('/')[2]}：{getattr(e, 'reason', None) or e}")
-    raise ClassroomError("下载不了，请检查网络后重试，没有改动已经装好的内容。\n" + "\n".join(why))
+            why[url.split("/")[2]] = getattr(e, "reason", None) or e
+    raise ClassroomError("下载不了，请检查网络后重试，没有改动已经装好的内容。\n"
+                         + "\n".join(f"{k}：{v}" for k, v in why.items()))
 
 
 def latest():
