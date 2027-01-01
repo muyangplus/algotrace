@@ -4,11 +4,12 @@ link 找出比赛里的题是算砚的哪道题，把知识点、难度和标程
   发布位置（站点和题号）相同，才自动对应；只有标题相同的，列出来由教师确认。
 pick 把弱点写成选题条件，交给本机安装的算砚选题，并存成比赛计划。
 
-只读取算砚的题目文件夹，不修改里面的任何文件。
+sites、publish、contest 请算砚发布题目、创建比赛，见 algohone_service.py。
+
+算迹只读取算砚的题目文件夹，不修改里面的任何文件。
 """
 import argparse
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -16,16 +17,13 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import classroom, stats
+from . import algohone_service, classroom, stats
+from .algohone_service import HIDE, command, home
 from .classroom import ClassroomError, Topics, fold, safe
 
 SOURCE = "算砚"
 DEPTH = 6
 LEVEL = re.compile(r"\d+(-\d*)?|-\d+")
-
-
-def home():
-    return Path(os.environ.get("AHO_HOME") or Path.home() / ".algohone")
 
 
 def record(path):
@@ -136,17 +134,6 @@ def conditions(data, who=None, limit=3, count=1, level=""):
     return [f"{count}:{level}:{w['topic']}" for w in stats.weak(data["contests"], who)[:limit]]
 
 
-def command():
-    """启动算砚的命令。优先用它装在数据文件夹里的那一份，Windows 上不必经过 .cmd。"""
-    app, node = home() / "app" / "lib" / "cli.js", shutil.which("node")
-    if app.exists() and node:
-        return [node, str(app)]
-    exe = shutil.which("algohone")
-    if exe:
-        return [exe]
-    raise ClassroomError("没有找到算砚。请先安装：npm install -g @muyangplus/algohone")
-
-
 def pick(problems_root, groups, title=None, repeat=False, run=subprocess.run):
     """让算砚选题。-> 算砚返回的 {"ok", "message", "problems", "groups"}"""
     # Windows 的 .cmd 会经过 cmd.exe，这些字符在那里有特殊含义
@@ -155,7 +142,7 @@ def pick(problems_root, groups, title=None, repeat=False, run=subprocess.run):
     argv = [*command(), "pick", *groups, "--root", str(problems_root.resolve()), "--json"]
     argv += (["--save", title] if title else []) + (["--repeat"] if repeat else [])
     try:
-        r = run(argv, capture_output=True, timeout=120, creationflags=0x08000000 if os.name == "nt" else 0)
+        r = run(argv, capture_output=True, timeout=120, creationflags=HIDE)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise ClassroomError(f"算砚没有正常运行：{e}") from None
     try:
@@ -167,7 +154,7 @@ def pick(problems_root, groups, title=None, repeat=False, run=subprocess.run):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(prog="algotrace algohone", description="读取算砚的题目资料，按弱点请算砚组卷")
+    ap = argparse.ArgumentParser(prog="algotrace algohone", description="读取算砚的题目资料，请算砚组卷、发布题目和创建比赛")
     sub = ap.add_subparsers(dest="action", required=True)
     for name, text in (("link", "把算砚里的知识点、难度和标程用到比赛的题目上"), ("pick", "按弱点从算砚的题目里选题")):
         s = sub.add_parser(name, help=text, description=text)
@@ -182,7 +169,13 @@ def main(argv):
     s.add_argument("--difficulty", default="", help="难度范围，例如 3-5")
     s.add_argument("--repeat", action="store_true", help="允许选其他比赛计划用过的题")
     s.add_argument("--save", metavar="标题", help="选够后在算砚里存成比赛计划；不写就只看结果")
+    algohone_service.add_commands(sub)
     args = ap.parse_args(argv)
+    if args.action in algohone_service.ACTIONS:
+        try:
+            return algohone_service.run(args)
+        except ClassroomError as e:
+            sys.exit(f"[错误] {e}")
     root, where = Path(args.data), Path(args.problems)
     try:
         data, problems = classroom.load(root), scan(where)
