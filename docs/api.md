@@ -34,6 +34,7 @@ python -m algotrace token revoke 1    # 撤销，立即生效
 echo '{"contest": "oj.example.com-1001"}' | python -m algotrace api results --root data
 ```
 
+- 在 Windows PowerShell 5.1 里，先运行 `$OutputEncoding = New-Object System.Text.UTF8Encoding $false`，否则传进去的中文会变成问号，算迹看不出来。
 - 令牌放在环境变量 `ALGOTRACE_API_TOKEN` 里。设置以后，`api` 只能做令牌允许的事，其他命令都不能使用。没有设置时不限制，和你自己运行命令一样。
 - 要求是一个 JSON 对象，写入标准输入，编码为 UTF-8。没有参数时可以留空。有不认识的字段时不执行。
 - 回答是标准输出里的一行 JSON，都有 `api`、`ok` 和 `message`，没有成功时还有 `error`。进度写在标准错误里。
