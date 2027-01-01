@@ -94,6 +94,21 @@ python -m algotrace track --student S3    # 一名学生：每场比赛的得分
 
 学生编号与账号的对应存在 `data/private/people.json`，**不要发给别人或模型**；知识点存在 `data/topics.json`。
 
+### 与算砚联动
+
+本机装有[算砚 AlgoHone](https://github.com/muyangplus/algohone) 时，可以直接用它的题目资料，并按弱点组卷：
+
+```bash
+python -m algotrace algohone link D:\题目                        # 把知识点、难度和标程用到比赛的题目上
+python -m algotrace algohone pick D:\题目 --student S3           # 按一名学生的弱点选题，只看结果
+python -m algotrace algohone pick D:\题目 --save "贪心补弱"      # 按全体学生的弱点选题，存成算砚的比赛计划
+```
+
+- **对应题目**：算砚记录的发布位置与比赛的站点和题号相同，才自动对应。只有标题相同的会提示，由你用 `--same 比赛/题号 题目` 确认。
+- **知识点**：你确认过的不会被覆盖。标程放进 `given/<题号>/`，已经有标程时不动；放入新标程后，下次讲评会重新备题。
+- **选题**：只选题面、标程和数据齐全的题，默认不选其他比赛计划用过的。可以用 `--topics`、`--count` 和 `--difficulty 3-5` 调整。
+- 不修改题目文件夹里的文件；比赛计划由算砚自己保存。
+
 ### HOJ 数据文件
 
 也可以不登录，直接提供一个 JSON，由比赛信息、题目、提交列表和榜单四个接口的返回拼成，格式见 `algotrace/hoj.py`。
@@ -131,7 +146,7 @@ HOJ 部分已用一场真实的 OI 赛制比赛核对过榜单，按最高分计
 ## 测试
 
 ```bash
-python -m unittest tests.test_algotrace tests.test_connect tests.test_review tests.test_track
+python -m unittest tests.test_algotrace tests.test_connect tests.test_review tests.test_track tests.test_algohone
 ```
 
 `tests/golden.json` 是用 Hydro 的计分函数对 300 组随机提交算出的结果，
@@ -145,9 +160,9 @@ python -m unittest tests.test_algotrace tests.test_connect tests.test_review tes
 - [SyncOJ](https://github.com/muyangplus/syncoj) 管考场：收代码、评测、汇总成绩。
 - 算迹 AlgoTrace 管学生：还原得分变化，点评代码。
 
-目前算迹只读取 Hydro 和 HOJ 的数据，和另外两个项目还没有打通。以下是计划，都还没有开始做：
+算迹可以读取算砚的知识点、难度和标程，并按弱点请它选题，见[与算砚联动](#与算砚联动)。以下是计划，还没有开始做：
 
-- 从算砚读取题目的标程、错解和知识点，作为点评代码的依据。
+- 从算砚读取错误解法，作为点评代码的依据。
 - 从 SyncOJ 只读获取考场的成绩和各版本代码，画同样的时段分数图。
 
 ## 许可证

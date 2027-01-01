@@ -88,11 +88,11 @@ def sync(client, cid, folder, page, say=print, root=None):
         label = re.sub(r"\W", "_", p["displayId"])
         path = folder / "problems" / f"{label}.md"
         old = tags.get(label)
-        if not path.exists() or not old or ended and not old["final"]:
+        if not path.exists() or not old or "problemId" not in old or ended and not old["final"]:
             detail = client.problem(cid, p["displayId"])
             if not path.exists():
                 dump(path, statement(detail))
-            tags[label] = {"tags": detail.get("tags") or [], "final": ended}
+            tags[label] = {"tags": detail.get("tags") or [], "final": ended, "problemId": detail.get("problemId")}
             dump(folder / "problems" / "tags.json", tags)
         texts[p["displayId"]] = path.read_text("utf-8")
 
