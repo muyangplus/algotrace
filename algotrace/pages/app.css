@@ -110,3 +110,9 @@ nav{width:206px;overflow-y:auto;scrollbar-width:thin}nav>*{flex:none}nav i{flex:
 .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:17px;padding:0 6px 0 13px;min-height:34px}
 .tp{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.5fr) 84px auto minmax(0,1fr);gap:8px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.tp input{margin:0;max-width:none!important;min-height:38px;padding:0 10px}input[type=number]{font:inherit;border:1px solid var(--line2);border-radius:10px;background:var(--page);color:var(--text)}.tp input[type=text]{width:100%}
 @media(max-width:760px){.tp{grid-template-columns:minmax(0,1fr) 76px auto}.tp b,.tp .hint{grid-column:1/-1}}
+.rv{display:block;width:100%;height:max(640px,calc(100vh - 210px));border:0;border-radius:14px;background:transparent}
+h3.sub{font-size:16.5px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.key .o,.key .f{width:11px!important;height:11px!important;border-radius:50%!important}.key .o{border:2.5px solid var(--t2)}.key .f{background:var(--fill)}.key .d{width:0!important;height:13px!important;border-left:2px dashed var(--t2);border-radius:0!important}
+.hb h3 a{color:var(--text)}
+#desk{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}#desk[hidden]{display:none}#desk iframe{flex:1;width:100%;border:0;min-height:0}
+.dk{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line)}.dk .x{margin-left:auto}.dk .chip{background:var(--card);color:var(--text);font:inherit;cursor:pointer}

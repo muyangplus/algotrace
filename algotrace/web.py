@@ -8,18 +8,23 @@
 学生姓名只在 names=1 时返回，只在本机显示。
 """
 import argparse
+import os
 import secrets
+import signal
+import sys
 import threading
 import webbrowser
 from datetime import date
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
-from . import routes
+from . import classroom, plans, problems, routes
 from .classroom import ClassroomError
-from .local import LocalHandler
+from .local import POLICY
+from .studio import ReviewHandler, Studio, Way
 
+REVIEW_POLICY = POLICY.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
 PAGES = Path(__file__).with_name("pages")
 FILES = {"/": ("app.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
 
@@ -30,7 +35,11 @@ class Web:
         self.token = secrets.token_urlsafe(24)
         self.lock = threading.Lock()        # 读文件、改、写回要连着做完
         self.routes = {}
+        self.way = Way()
+        self.port = None
+        self.desk = problems.Desk(self.root, lambda: f"http://127.0.0.1:{self.port}")
         routes.register(self)
+        problems.routes(self)
 
     def route(self, method, path):
         def add(f):
@@ -40,12 +49,23 @@ class Web:
             return f
         return add
 
+    def studio(self, contest):
+        """一场比赛的代码讲评；没有代码时返回 None。"""
+        with self.lock:
+            if contest not in {f.name for _, f in classroom.traces(self.root)} or not plans.files(self.root, contest):
+                return None
+            owner, folder = classroom.register(self.root).owner, self.root / contest
+            people = {local: owner[a] for local, a in classroom.accounts(folder).items() if a in owner}
+            for local in {s.name.split("-")[0] for s in (folder / "code").glob("S*")} - set(people):
+                people[local] = owner.get((contest, local), local)
+            return Studio(folder, self.way, self.token, people)
+
     def handler(web):
-        class Handler(LocalHandler):
+        class Handler(ReviewHandler):
             token = web.token
             limit = 200000
             policy = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
-                      "frame-src http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+                      "frame-src 'self' http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
             def answer(self, method, value):
                 f = web.routes.get((method, urlsplit(self.path).path))
@@ -58,7 +78,24 @@ class Web:
                     return self.send({"error": str(e)}, status=400)
                 self.send(result)
 
+            def review(self):
+                """-> (讲评, 里面的路径, 前缀)；地址是 /review/<比赛>/…"""
+                _, _, contest, rest = urlsplit(self.path).path.split("/", 3)
+                studio = web.studio(unquote(contest))
+                if studio:
+                    return studio, "/" + rest, f"/review/{contest}"
+                self.send("这场比赛没有可以讲评的代码", "text/plain", 404)
+
             def do_GET(self):
+                url = urlsplit(self.path)
+                if url.path.startswith("/review/") and url.path.count("/") > 2:
+                    page = url.path.count("/") == 3 and url.path.endswith("/")
+                    found = self.allowed(page) and self.review()
+                    if found:
+                        if page:
+                            self.policy = REVIEW_POLICY
+                        self.review_get(*found[:2], url.query, found[2])
+                    return
                 file = FILES.get(urlsplit(self.path).path)
                 if file:
                     if self.allowed(True):
@@ -69,14 +106,34 @@ class Web:
             def do_POST(self):
                 if self.allowed():
                     value = self.body()
-                    if value is not None:
+                    if value is None:
+                        return
+                    path = urlsplit(self.path).path
+                    if path.startswith("/review/") and path.count("/") > 2:
+                        found = self.review()
+                        if found:
+                            self.review_post(*found[:2], value)
+                    else:
                         self.answer("POST", value)
         return Handler
 
     def server(self, port=0):
         server = ThreadingHTTPServer(("127.0.0.1", port), self.handler())
         server.daemon_threads = True
+        self.port = server.server_address[1]
         return server
+
+
+def on_close(stop):
+    """关掉命令行窗口时也收尾，不留下还在运行的算砚。"""
+    if os.name == "nt":
+        import ctypes
+        kind = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)
+        on_close.keep = kind(lambda event: stop() or 0)      # 要一直留着，系统会回来调用
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(on_close.keep, True)
+    else:
+        for name in (signal.SIGHUP, signal.SIGTERM):
+            signal.signal(name, lambda *_: sys.exit())
 
 
 def main(argv):
@@ -85,7 +142,9 @@ def main(argv):
     ap.add_argument("--port", type=int, default=0, help="网页的端口，默认自动选择")
     ap.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
     args = ap.parse_args(argv)
-    server = Web(args.root).server(args.port)
+    web = Web(args.root)
+    server = web.server(args.port)
+    on_close(web.desk.close)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"算迹：{url}\n关掉这个窗口就结束。", flush=True)
     if not args.no_open:
@@ -94,3 +153,5 @@ def main(argv):
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        web.desk.close()
