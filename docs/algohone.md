@@ -128,4 +128,4 @@ python -m algotrace algohone contest D:\题目 贪心补弱 --site school --star
 | Hydro | `oi`、`ioi`、`acm` | 域中的“创建比赛”权限 |
 | HOJ | `oi`、`acm` | 全站比赛要超级管理员、管理员或题目管理员；团队比赛要团队管理员 |
 
-QDUOJ、UOJ 和 DOMjudge 也由算砚支持，算迹没有测试过。算衡（原 SyncOJ）的场次要在它的后台创建；把题目发布进场次用 `--place 场次编号`，登录时输入算衡的访问令牌，算迹没有测试过。
+QDUOJ、UOJ 和 DOMjudge 也由算砚支持，算迹没有测试过。算衡（原 SyncOJ）的场次在它的后台创建，也可以[用令牌新建](getting-data.md#新建场次)；把题目发布进场次用 `--place 场次编号`，登录时输入算衡的访问令牌，算迹没有测试过。

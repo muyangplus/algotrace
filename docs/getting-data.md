@@ -81,7 +81,7 @@ python -m algotrace algogauge fetch http://10.0.0.5:8000 3    # 取得场次 3
 
 ### 新建场次
 
-令牌带有 `manage_contests` 权限时，可以在算迹里新建场次。算衡 0.15.0 还不能签发这种令牌，要更高的版本：
+令牌带有 `manage_contests` 权限时，可以在算迹里新建场次，要算衡 0.16.0 或更高版本：
 
 ```bash
 python -m algotrace algogauge new http://10.0.0.5:8000 "周测 3" --start 2027-03-01T08:30 --hours 3
