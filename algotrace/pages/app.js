@@ -22,6 +22,8 @@ async function api(path, body) {
 }
 
 // ── 状态 ──
+// 算砚只在用 127.0.0.1 打开时才能嵌进来
+if (location.hostname === 'localhost') location.hostname = '127.0.0.1';
 let R, route = { group: '', page: 'home', args: [] }, showNames = false, turn = 0, notice = '';
 const off = new Set(), pick = { students: new Set(), leave: null, to: '', day: '' }, find = { text: '', category: '', archived: false };
 const G = () => R.groups.find(g => g.id === route.group), nm = id => showNames && R.names[id] || id;
@@ -34,7 +36,7 @@ const scoped = o => query({ ...o, contests: off.size ? contests.filter(c => !off
 const since = (s, g) => R.members.find(m => m.student === s && m.group === g && (!m.to || m.to > R.today));
 
 // ── 小部件 ──
-const ICON = { book: 'M4 5c3-1 5.500-.5 8 1.500 2.500-2 5-2.500 8-1.500v14c-3-1-5.500-.5-8 1.500-2.500-2-5-2.500-8-1.500zM12 6.500v14', gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100', home: 'M3 10.5 12 3l9 7.5M5.5 9v11h13V9M10 20v-6h4v6', cup: 'M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 4.500 3.500 5M17 6h3c0 3-1 4.500-3.500 5M12 14v4M8 20h8', up: 'M3 17l6-6 4 4 8-9M15 6h6v6', aim: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 12h.01', flag: 'M5 21V4M5 4h13l-3 4.500 3 4.500H5', people: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.200 2.600 3.500 5.500', plus: 'M12 5v14M5 12h14', ok: 'M4 12.500l5 5L20 6.500' };
+const ICON = { code: 'M8 7l-5 5 5 5M16 7l5 5-5 5M13.500 4.500l-3 15', book: 'M4 5c3-1 5.500-.5 8 1.500 2.500-2 5-2.500 8-1.500v14c-3-1-5.500-.5-8 1.500-2.500-2-5-2.500-8-1.500zM12 6.500v14', gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100', home: 'M3 10.5 12 3l9 7.5M5.5 9v11h13V9M10 20v-6h4v6', cup: 'M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 4.500 3.500 5M17 6h3c0 3-1 4.500-3.500 5M12 14v4M8 20h8', up: 'M3 17l6-6 4 4 8-9M15 6h6v6', aim: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 12h.01', flag: 'M5 21V4M5 4h13l-3 4.500 3 4.500H5', people: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.200 2.600 3.500 5.500', plus: 'M12 5v14M5 12h14', ok: 'M4 12.500l5 5L20 6.500' };
 const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 const head = (t, n, r = '') => `<div class="hd"><div><h1>${t}</h1><p>${n}</p></div>${r}</div>`;
 const row = x => `<li>${x}</li>`, kind = g => `<span class="tag ${g.kind}">${KIND[g.kind]}</span>`;
@@ -198,6 +200,32 @@ const LESSON = {
       (bad.length ? `<div class="next"><div><h3>${bad.length} 人还没掌握</h3><p>${people(bad)}${x.next ? `。会列在第 ${x.next.no} 节的课前复习里。` : ''}</p></div>${x.next ? `<a class="btn" href="${lh(x.next, 'prep')}">看第 ${x.next.no} 节</a>` : ''}</div>` : '') + linker(x, 'home', '课后练习的成绩');
   },
 };
+// ── 题目：算砚的页面 ──
+// 算砚的页面放在单独的位置，换到别的页面再回来时不用重新打开
+let deskUrl = '', poll = 0;
+PAGES.problems = async () => {
+  const D = await api('/api/problems' + (PAGES.problems.seen ? '' : '?again=1')), p = D.plugin, j = D.job;
+  PAGES.problems.seen = true;
+  const title = '题目', note = '出题、验题、造数据在算砚里做', busy = j.running;
+  clearTimeout(poll);
+  if (busy) poll = setTimeout(() => route.page === 'problems' && draw(true), 700);
+  const log = j.lines.length && (busy || j.error) ? `<ul class="rows">${j.lines.slice(-6).map(t => row(esc(t))).join('')}</ul>` : '', fail = j.error && !busy ? `<p class="warnb" role="alert" style="white-space:pre-wrap">${esc(j.error)}</p>` : '';
+  if (!p.ready || busy && j.kind === 'install') return head(title, note) + `<section class="card"><h3>${busy ? '正在安装算砚' : p.version ? '算砚的版本太旧' : '还没有安装算砚'}</h3><p class="hint">算砚负责题目：出题、验题、造数据，以后还会从这里发布。装在你的用户文件夹里，不需要管理员权限，不改动电脑上的其他设置。没有 Node.js 时会一起下载，约 40 到 60 MB。</p>${log}${fail}${busy ? '' : `<div class="acts"><button class="btn go" data-do="install">${p.version ? '更新' : '一键安装'}</button></div>`}</section>`;
+  if (!D.folder || route.args[0] === 'folder') return head(title, note) + `<section class="card"><h3>题目放在哪个文件夹</h3><p class="hint">写完整的位置。已经在用算砚的，写原来的题目文件夹。</p><form data-form="folder"><input type="text" name="path" value="${esc(D.folder)}" required placeholder="例如 D:\\题目" aria-label="题目文件夹" style="max-width:520px"><div class="set" style="margin-top:10px"><label><input type="checkbox" name="create">没有这个文件夹时新建</label></div><div class="acts"><button class="btn go">使用这个文件夹</button></div></form></section>`;
+  if (busy || !D.page) return head(title, note) + `<section class="card"><h3>${busy ? '正在启动算砚' : '算砚 ' + esc(p.version)}</h3><p class="hint">题目文件夹：${esc(D.folder)}　<a href="${link('problems', 'folder')}">换一个</a></p>${fail}${busy ? '' : '<div class="acts"><button class="btn go" data-do="open-desk">打开</button></div>'}</section>`;
+  const W = (await api('/api/weak' + query())).topics.filter(t => t.weak).slice(0, 5);
+  const bar = `<div class="dk"><b>${G() ? esc(G().name) : '全体学生'}的弱点</b>${W.map(t => `<button class="chip" data-do="copy" data-text="${esc(t.topic)}" title="复制名称，到下面搜索">${esc(t.topic)} ${pc(t.rate)}</button>`).join('') || '<span class="hint">没有得分率低于 40% 的知识点</span>'}<span class="x"><a href="${link('problems', 'folder')}">换文件夹</a>　<button class="lk" data-do="install">更新算砚</button></span></div>`;
+  if (!D.page.embeds) return head(title, note) + bar + `<section class="card"><h3>这个版本的算砚不能嵌进来</h3><p class="hint">算砚 ${esc(p.version)} 要在新窗口里打开。以后的版本可以直接显示在这里。</p><div class="acts"><a class="btn go" href="${esc(D.page.url)}" target="_blank" rel="noopener">在新窗口打开算砚</a></div></section>`;
+  return { desk: bar, url: D.page.url };
+};
+function showDesk(v) {
+  const box = $('desk');
+  box.hidden = !v; $('out').hidden = !!v;
+  if (!v) return;
+  if (deskUrl !== v.url) { deskUrl = v.url; box.innerHTML = '<div id="dkbar"></div><iframe title="算砚" allow="clipboard-write"></iframe>'; box.querySelector('iframe').src = v.url }
+  $('dkbar').innerHTML = v.desk;
+}
+
 // ── 设置 ──
 PAGES.setup = async () => {
   const { makeup: m } = await api('/api/settings');
@@ -375,7 +403,7 @@ const ROUND = {
 };
 
 // ── 外框 ──
-const MENU = [['home', 'home', '今天'], ['contests', 'cup', '比赛'], ['students', 'up', '成绩跟踪'], ['weak', 'aim', '弱点分析'], ['events', 'flag', '目标赛事'], ['class', 'people', '学生与班级'], ['setup', 'gear', '设置']], UNDER = { 'lesson-new': 'lesson', contest: 'contests', student: 'students', event: 'events', 'event-new': 'events', 'class-new': 'class' };
+const MENU = [['home', 'home', '今天'], ['contests', 'cup', '比赛'], ['problems', 'code', '题目'], ['students', 'up', '成绩跟踪'], ['weak', 'aim', '弱点分析'], ['events', 'flag', '目标赛事'], ['class', 'people', '学生与班级'], ['setup', 'gear', '设置']], UNDER = { 'lesson-new': 'lesson', contest: 'contests', student: 'students', event: 'events', 'event-new': 'events', 'class-new': 'class' };
 function nav() {
   const on = UNDER[route.page] || route.page;
   $('nav').innerHTML = `<b>算迹 AlgoTrace</b><select id="gsel" data-change="group" aria-label="看哪个班级或分组"><option value="">全部</option>${R.groups.map(g => `<option value="${g.id}" ${g.id === route.group ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select><div class="gl" role="group" aria-label="看哪个班级或分组"><button data-group="" aria-pressed="${!route.group}"><span>全部</span><small>${R.students.length} 人</small></button>${R.groups.map(g => `<button data-group="${g.id}" aria-pressed="${g.id === route.group}" title="${esc(g.name)}"><span>${esc(g.name)}</span><small>${KIND[g.kind]}</small></button>`).join('')}</div>${(G()?.kind === 'teach' ? [MENU[0], ['lesson', 'book', '每节课'], ...MENU.slice(1)] : MENU).map(([p, i, t]) => `<a href="${link(p)}" ${p === on ? 'aria-current="true"' : ''}>${ic(i)}${p === 'contests' && G()?.kind === 'prep' ? '每一轮' : t}</a>`).join('')}<i></i><label><input type="checkbox" data-change="names" ${showNames ? 'checked' : ''}>显示姓名</label>`;
@@ -399,12 +427,14 @@ async function draw(keep) {
     const html = await PAGES[route.page](...args);
     if (mine !== turn) return;
     nav();
-    $('out').innerHTML = (notice ? `<p class="warnb" role="status">${esc(notice)}</p>` : '') + html;
+    showDesk(html.desk === undefined ? null : html);
+    $('out').innerHTML = html.desk !== undefined ? '<h1>题目</h1>' : (notice ? `<p class="warnb" role="status">${esc(notice)}</p>` : '') + html;
     if ($('loop')) { const g = G(), f = g.kind === 'teach' ? lessonFive(await api('/api/lessons' + query())) : roundFive((await api('/api/round' + query())).round, g); if (mine !== turn) return; loop(f); window.onresize = () => loop(f) }
     else if (route.page === 'student' && $('plot')) { const D = await api('/api/student' + scoped({ id: args[0] })); if (mine !== turn) return; plot(D); window.onresize = () => plot(D) } else window.onresize = null;
   } catch (e) {
     if (mine !== turn) return;
     if (R) nav();
+    showDesk(null);
     $('out').innerHTML = `<section class="card" role="alert"><h3>${esc(e.message)}</h3><div class="acts"><button class="btn" data-do="again">重试</button></div></section>`;
   }
   notice = '';
@@ -441,6 +471,8 @@ const DO = {
   async 'lesson-mark'(d) { await api('/api/lesson/save', { group: route.group, id: d.id, fields: { [d.key]: !!d.on } }); const i = LTAB.indexOf(route.args[1]); if (d.on && i < 4) go('lesson', d.id, LTAB[i + 1]); else draw(true) },
   async 'lesson-remove'(d) { await api('/api/lesson/remove', { group: route.group, id: d.id }); go('home') },
   async unlink(d) { const x = await api('/api/lesson' + query({ id: d.id })); await api('/api/lesson/save', { group: route.group, id: d.id, fields: { [d.key]: x[d.key].filter(i => i !== d.c) } }); draw(true) },
+  async install() { await api('/api/problems/install', {}); draw(true) },
+  async 'open-desk'() { await api('/api/problems/open', {}); draw(true) },
   async confirm(d) { await api('/api/contest/topics', { contest: d.id, all: true }); draw(true) },
 };
 const CHANGE = {
@@ -457,12 +489,13 @@ const FORM = {
   async lessons(v) { await api('/api/lesson/add', { group: route.group, ...v }); go('home') },
   async lesson(v, d) { await api('/api/lesson/save', { group: route.group, id: d.id, fields: v }); say('已保存') },
   async makeup(v) { await api('/api/settings', { on: !!v.on, line: v.line, other: !!v.other }); say('已保存') },
+  async folder(v) { await api('/api/problems/folder', { path: v.path, create: !!v.create }); await api('/api/problems/open', {}); go('problems') },
   async rename(v) { await api('/api/roster/group', { id: route.group, name: v.name }); draw(true) },
   async event(v, d) { const r = await api('/api/event/save', { fields: v, id: d.id, copy: d.copy }); if (d.id) say('已保存'); else go('event', r.id, d.copy ? 'compare' : 'papers') },
   async paste(v, d, form) { const r = await api('/api/event/paste', { id: d.id, kind: d.kind, text: v.text }); await say([r.added && `加入 ${r.added} 条`, r.updated && `更新 ${r.updated} 条`, r.bad.length && `${r.bad.length} 条没有录入，留在下面：${r.bad.slice(0, 3).map(b => `${b[0]}（${b[1]}）`).join('；')}`].filter(Boolean).join('；') || '没有内容'); const t = $('out').querySelector('textarea'); if (t) t.value = r.bad.map(b => b[0]).join('\n') },
   async topics(v, d) { await api('/api/contest/topics', { contest: d.id, label: d.label, topics: v.topics.split(/[、,，;；]+/).map(t => t.trim()).filter(Boolean), difficulty: v.difficulty }); draw(true) },
 };
-const switchGroup = g => { const p = ['students', 'weak', 'class', 'events', 'contests'].includes(route.page) ? route.page : 'home'; location.hash = `#${g || 'all'}/${p}` };
+const switchGroup = g => { const p = ['students', 'weak', 'class', 'events', 'contests', 'problems', 'setup'].includes(route.page) ? route.page : 'home'; location.hash = `#${g || 'all'}/${p}` };
 addEventListener('hashchange', () => draw());
 addEventListener('click', e => {
   document.querySelectorAll('.pk[open]').forEach(x => { if (!x.contains(e.target)) x.open = false });
