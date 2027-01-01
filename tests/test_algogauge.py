@@ -5,6 +5,7 @@ import json
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -13,7 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from algotrace import algogauge, classroom, stats  # noqa: E402
+from algotrace import algogauge, classroom, stats, timeline  # noqa: E402
 from algotrace.classroom import ClassroomError  # noqa: E402
 from algotrace.review import ReviewError, statement_of  # noqa: E402
 
@@ -51,6 +52,7 @@ class Fake(BaseHTTPRequestHandler):
     """模拟算衡：每页最多 2 条，只认取数据用到的接口。"""
     gone, seen = set(), []
     integration = True
+    made, permissions, asks = [], ["manage_contests"], []       # asks：还要返回几次要求确认
 
     def log_message(self, *args):
         pass
@@ -76,6 +78,9 @@ class Fake(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != f"Bearer {TOKEN}":
             code = "access_token_expired" if "old" in self.headers.get("Authorization", "") else "access_token_invalid"
             return self.send({"detail": "x", "code": code}, 401)
+        if url.path.endswith("/access-tokens/self"):
+            return self.send({"name": "x", "permissions": Fake.permissions, "contest_ids": None, "expires_at": None}
+                             if Fake.permissions is not None else {"detail": "x", "code": "forbidden"}, 200 if Fake.permissions is not None else 403)
         part = url.path.removeprefix("/api/v1/admin/contests").strip("/").split("/")
         if part == [""]:
             return listed(CONTESTS if q["archived"] == "false" else [])
@@ -88,6 +93,17 @@ class Fake(BaseHTTPRequestHandler):
             i = int(part[3])
             return self.send({"detail": "x", "code": "gone"}, 410) if i in Fake.gone else self.send(CODES[i])
         self.send({"detail": "没有这个接口"}, 404)
+
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if Fake.asks:
+            code, answer = Fake.asks.pop(0)
+            return self.send({"detail": "x", "code": answer, "details": {"confirm": code, "summary": {"影响": 1}}}, 409)
+        if any(c["slug"] == body["slug"] for c, _ in Fake.made):
+            return self.send({"detail": "场次标识已存在"}, 409)
+        Fake.made.append((body, self.headers.get("X-Confirm")))
+        self.send({"id": 9, **body})
 
 
 class AlgoGaugeTest(unittest.TestCase):
@@ -104,6 +120,7 @@ class AlgoGaugeTest(unittest.TestCase):
 
     def setUp(self):
         Fake.gone, Fake.seen, Fake.integration = set(), [], True
+        Fake.made, Fake.permissions, Fake.asks = [], ["manage_contests"], []
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
@@ -188,6 +205,37 @@ class AlgoGaugeTest(unittest.TestCase):
         self.assertEqual(self.fetch(1, "--site", "school")[0].name, "school-1")
         with self.assertRaises(SystemExit):
             self.fetch(1, "--site", "../x")
+
+    def new(self, *answers, name="周测", start="2099-03-01T08:30"):
+        with mock.patch("builtins.input", side_effect=answers):
+            return self.run_main("new", self.url, name, "--start", start, "--hours", "2.5")
+
+    def test_new_contest(self):
+        self.assertIn("已取消", self.new("n"))
+        self.assertEqual(Fake.made, [])
+        self.assertIn("已新建场次 9", self.new("y"))
+        plan, code = Fake.made[0]
+        begin, end = (timeline.timestamp(plan[k]) for k in ("starts_at", "ends_at"))
+        self.assertEqual((time.strftime("%Y-%m-%d %H:%M", time.localtime(begin)), end - begin), ("2099-03-01 08:30", 9000))
+        self.assertEqual((plan["name"], plan["status"], code), ("周测", "draft", None))
+        with self.assertRaisesRegex(SystemExit, "没有再建"):        # 不会重复建
+            self.new("y")
+        self.assertIn("已经有同名", self.new("n", name="模拟考 1"))
+        for more, why in (({"start": "2020-01-01T08:00"}, "已经过了"), ({"start": "明天"}, "写成"), ({"name": " "}, "名称")):
+            with self.assertRaisesRegex(SystemExit, why):
+                self.new(**more)
+        for Fake.permissions, why in ((["read_results"], "没有新建场次的权限"), (None, "版本太旧")):
+            with self.assertRaisesRegex(SystemExit, why):
+                self.new("y", name="另一场")
+        self.assertEqual(len(Fake.made), 1)
+
+    def test_server_asks_to_confirm(self):
+        Fake.asks = [("c1", "confirmation_required"), ("c2", "confirmation_changed")]
+        self.assertIn("请重新看一遍", self.new("y", "y", "y"))      # 每次都重新问人
+        self.assertEqual(Fake.made[0][1], "c2")
+        Fake.asks = [("c3", "confirmation_required")]
+        self.assertIn("已取消", self.new("y", "n", name="另一场"))
+        self.assertEqual(len(Fake.made), 1)
 
     def test_errors(self):
         for argv, token, text in ((("list", self.url), "bad", "令牌不对"), (("list", self.url), "old", "已经过期"),

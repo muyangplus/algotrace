@@ -1,6 +1,6 @@
-"""python -m algotrace algogauge list|fetch <算衡网址>：用只读令牌从算衡 AlgoGauge（原 SyncOJ）取回考试的成绩和代码。
+"""python -m algotrace algogauge list|fetch|new <算衡网址>：用令牌从算衡 AlgoGauge（原 SyncOJ）取回考试的成绩和代码，新建场次。
 
-存成和 connect 相同的比赛文件夹，成绩跟踪和讲评可以直接使用。只读取，不改动算衡里的任何内容。
+取回的存成和 connect 相同的比赛文件夹，成绩跟踪和讲评可以直接使用。除了 new，都只读取，不改动算衡里的内容。
 接口见算衡仓库的 docs/reference/integration-api.md。
 
 - 令牌每次输入，或放在环境变量 ALGOGAUGE_TOKEN 里；不写进文件和日志。
@@ -15,11 +15,13 @@ import os
 import re
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
 from pathlib import Path
 from urllib import error, parse, request
 
 from . import classroom
+from .algohone_service import confirmed
 from .anonymize import clean
 from .classroom import ClassroomError
 from .connect import dump, load, logger, numbering
@@ -39,6 +41,14 @@ def address(text):
     if not m:
         raise ClassroomError("请填写算衡管理端的网址，例如 http://10.0.0.5:8000")
     return m[1].lower()
+
+
+class NeedConfirm(ClassroomError):
+    """算衡要先给人看影响再确认。summary 是影响，code 是确认码，changed 表示上次的确认已经不算数。"""
+
+    def __init__(self, details, changed):
+        super().__init__("算衡要求先确认。")
+        self.summary, self.code, self.changed = details.get("summary"), details.get("confirm"), changed
 
 
 class Client:
@@ -61,21 +71,39 @@ class Client:
         except (error.URLError, HTTPException, OSError, ValueError) as e:
             raise ClassroomError(f"连不上算衡（{getattr(e, 'reason', None) or type(e).__name__}）。") from None
 
+    def _post(self, path, body, confirm=None):
+        """只发一次，不自动重试：断开时可能已经做成了。"""
+        headers = {"User-Agent": "algotrace", "Authorization": f"Bearer {self._token}", "Content-Type": "application/json",
+                   **({"X-Confirm": confirm} if confirm else {})}
+        try:
+            with self._opener.open(request.Request(self.base + path, json.dumps(body).encode(), headers), timeout=self.timeout) as r:
+                return json.loads(r.read())
+        except error.HTTPError as e:
+            raise self._explain(e) from None
+        except (error.URLError, HTTPException, OSError, ValueError) as e:
+            raise ClassroomError(f"和算衡的连接断开了（{getattr(e, 'reason', None) or type(e).__name__}），"
+                                 "可能已经做成。请先用 list 看一下，再决定要不要重来。") from None
+
     @staticmethod
     def _explain(e):
         try:
             answer = json.loads(e.read())
             code, detail = answer.get("code"), answer.get("detail")
+            details = answer.get("details")
         except (ValueError, AttributeError, OSError):
-            code = detail = None
+            code = detail = details = None
+        if code in ("confirmation_required", "confirmation_changed") and isinstance(details, dict) and details.get("confirm"):
+            return NeedConfirm(details, code == "confirmation_changed")
         if code == "gone":
             return FileNotFoundError()
         text = {"access_token_invalid": "令牌不对，或已经撤销。请在算衡里重新签发。",
                 "access_token_expired": "令牌已经过期。请在算衡里重新签发。",
                 "access_token_scope": "这枚令牌不能用于这个场次。",
-                "forbidden": "这枚令牌没有“只读成绩和代码”权限，或算衡的版本太旧。",
+                "forbidden": "这枚令牌没有需要的权限，或算衡的版本太旧。取成绩要 read_results，新建场次要 manage_contests。",
                 "unauthorized": "令牌不对。请填写算衡里签发的访问令牌。"}.get(code)
-        return ClassroomError(text or f"算衡：{detail if isinstance(detail, str) else f'HTTP {e.code}，网址可能不对，要填管理端口的网址'}")
+        found = ClassroomError(text or f"算衡：{detail if isinstance(detail, str) else f'HTTP {e.code}，网址可能不对，要填管理端口的网址'}")
+        found.status = e.code
+        return found
 
     def _json(self, path, **params):
         try:
@@ -97,6 +125,15 @@ class Client:
         if not isinstance(found, dict) or "integration_api" not in found:
             raise ClassroomError("这台算衡的版本太旧，还不能用令牌。请先更新算衡。")
         return found.get("version")
+
+    def about(self):
+        """这枚令牌的 name、permissions、contest_ids（None 是全部场次）和 expires_at。旧版本没有这个接口。"""
+        try:
+            return self._json("/api/v1/admin/access-tokens/self")
+        except ClassroomError as e:
+            if getattr(e, "status", None) in (403, 404, 405):
+                raise ClassroomError("这台算衡的版本太旧，还不能用令牌新建场次。请先更新算衡。") from None
+            raise
 
     def contests(self):
         """没有归档的场次。"""
@@ -121,6 +158,65 @@ class Client:
             return self._get(f"/api/v1/admin/contests/{cid}/judge/versions/{version}/content")
         except FileNotFoundError:
             return None
+
+
+def contest_plan(name, start, hours):
+    """-> 新建场次的内容。start 是这台电脑的时间，例如 2027-03-01T08:30。"""
+    name = " ".join(str(name or "").split())
+    if not name or len(name) > 200:
+        raise ClassroomError("场次名称要有 1 到 200 个字")
+    try:
+        begin = datetime.strptime(str(start), "%Y-%m-%dT%H:%M")
+    except ValueError:
+        raise ClassroomError("开始时间请写成 2027-03-01T08:30") from None
+    if begin <= datetime.now():
+        raise ClassroomError("开始时间已经过了。")
+    if not 0 < hours <= 240:
+        raise ClassroomError("时长应大于 0，最多 240 小时")
+    begin = begin.astimezone(timezone.utc)
+    utc = [t.strftime("%Y-%m-%dT%H:%M:%SZ") for t in (begin, begin + timedelta(hours=hours))]
+    # 名称和时间都相同时标识也相同，算衡会拒绝，不会重复建
+    slug = f"exam-{begin:%Y%m%d}-{hashlib.sha256(f'{name} {utc}'.encode()).hexdigest()[:8]}"
+    return {"name": name, "slug": slug, "status": "draft", "starts_at": utc[0], "ends_at": utc[1]}
+
+
+def create_contest(client, plan, confirm=None):
+    """照 contest_plan 新建场次。-> 算衡里的场次。算衡要求确认时抛出 NeedConfirm，给教师看过再带上确认码调用。"""
+    try:
+        return client._post("/api/v1/admin/contests", plan, confirm)
+    except NeedConfirm:
+        raise
+    except ClassroomError as e:
+        if getattr(e, "status", None) == 409:
+            raise ClassroomError("算衡里已经有同名、同时间的场次了，没有再建。") from None
+        raise
+
+
+def new(client, name, start, hours, ask):
+    plan = contest_plan(name, start, hours)
+    if "manage_contests" not in client.about()["permissions"]:
+        raise ClassroomError("这枚令牌没有新建场次的权限，请在算衡里签发带 manage_contests 的令牌。")
+    print(f"要在算衡（{client.base}）新建场次「{plan['name']}」：{start.replace('T', ' ')} 开始，{hours:g} 小时，筹备中。")
+    if any(c["name"] == plan["name"] for c in client.contests()):
+        print("注意：算衡里已经有同名的场次。")
+    if not ask("现在新建吗？"):
+        print("已取消，没有新建。")
+        return None
+    code = None
+    while True:
+        try:
+            made = create_contest(client, plan, code)
+            break
+        except NeedConfirm as e:
+            print("情况有变化，请重新看一遍：" if e.changed else "算衡要求确认：")
+            print(e.summary if isinstance(e.summary, str) else json.dumps(e.summary, ensure_ascii=False, indent=1))
+            if not ask("仍然继续吗？"):
+                print("已取消，没有新建。")
+                return None
+            code = e.code
+    print(f"已新建场次 {made['id']}。名单、题目和考试机请在算衡里设置，也可以用算砚把题目发布进去。")
+    print(f"考完后取回成绩：python -m algotrace algogauge fetch {client.base} {made['id']}")
+    return made
 
 
 def decode(raw):
@@ -316,15 +412,20 @@ def token():
 
 
 def main(argv, page):
-    ap = argparse.ArgumentParser(prog="algotrace algogauge", description="用只读令牌从算衡取回考试的成绩和代码")
+    ap = argparse.ArgumentParser(prog="algotrace algogauge", description="用令牌从算衡取回考试的成绩和代码，新建场次")
     sub = ap.add_subparsers(dest="action", required=True)
-    for name, text in (("list", "列出令牌可以使用的场次"), ("fetch", "取回一场考试的成绩和代码")):
+    for name, text in (("list", "列出令牌可以使用的场次"), ("fetch", "取回一场考试的成绩和代码"),
+                       ("new", "在算衡里新建一个场次")):
         s = sub.add_parser(name, help=text, description=text)
         s.add_argument("url", help="算衡管理端的网址，例如 http://10.0.0.5:8000")
     s = sub.choices["fetch"]
     s.add_argument("contest", type=int, help="场次编号，用 list 查看")
     s.add_argument("--out", default="data", help="存放的文件夹，默认 data")
     s.add_argument("--site", help="给这台算衡起一个固定的名称，例如 school。网址会变时使用，同名的各场才能对应到同一名学生")
+    s = sub.choices["new"]
+    s.add_argument("name", help="场次名称")
+    s.add_argument("--start", required=True, help="开始时间，例如 2027-03-01T08:30")
+    s.add_argument("--hours", required=True, type=float, help="时长，单位小时")
     args = ap.parse_args(argv)
     try:
         base = address(args.url)
@@ -340,6 +441,9 @@ def main(argv, page):
                       + (f"，{time.strftime('%Y-%m-%d %H:%M', time.localtime(timestamp(c['starts_at'])))} 开始" if c.get("starts_at") else ""))
             if not found:
                 print("这枚令牌没有可以使用的场次。")
+            return
+        if args.action == "new":
+            new(client, args.name, args.start, args.hours, confirmed)
             return
         say = logger(folder / "connect.log")
         say(f"数据存放在 {folder.resolve()}")
