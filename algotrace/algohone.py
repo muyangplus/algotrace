@@ -10,6 +10,7 @@ sites、publish、contest 请算砚发布题目、创建比赛，见 algohone_se
 """
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -134,8 +135,24 @@ def conditions(data, who=None, limit=3, count=1, level=""):
     return [f"{count}:{level}:{w['topic']}" for w in stats.weak(data["contests"], who)[:limit]]
 
 
+def group(text):
+    """选题条件 1:3-5:贪心 -> 算砚对外接口的写法"""
+    count, level, topic = text.split(":", 2)
+    low, dash, high = level.partition("-")
+    return {"count": int(count), "tags": [topic], **({"min": int(low)} if low else {}),
+            **({"max": int(high or low)} if high or low and not dash else {})}
+
+
 def pick(problems_root, groups, title=None, repeat=False, run=subprocess.run):
     """让算砚选题。-> 算砚返回的 {"ok", "message", "problems", "groups"}"""
+    if algohone_service.TOKEN in os.environ:        # pick 命令不受令牌限制，改用受限制、有记录的对外接口
+        try:
+            return algohone_service.call(problems_root, "pick", {"groups": [group(g) for g in groups], "repeat": repeat,
+                                                                 **({"save": title} if title else {})})
+        except algohone_service.Answer as e:
+            if "groups" in e.answer:                # 没有选够
+                return e.answer
+            raise
     # Windows 的 .cmd 会经过 cmd.exe，这些字符在那里有特殊含义
     if title is not None and (not title.strip() or title.startswith("-") or re.search(r'[\x00-\x1f"&|<>^%!]', title)):
         raise ClassroomError('比赛标题不能是空的，不能以 - 开头，也不能含有 " & | < > ^ % !')

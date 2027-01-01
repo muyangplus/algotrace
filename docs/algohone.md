@@ -25,7 +25,7 @@ python -m algotrace plugins install algohone
 
 卸载用 `python -m algotrace plugins uninstall algohone`，只删除程序，题目、站点连接和比赛计划都会保留。
 
-自己用 `npm install -g @muyangplus/algohone` 装过 0.8.0 或更高版本的，可以直接使用。
+自己用 `npm install -g @muyangplus/algohone` 装过的可以直接使用，要 0.8.0 或更高版本；发布题目和创建比赛要 0.10.0 或更高版本，测试版也可以。
 
 ## 在网页里使用算砚
 
@@ -33,11 +33,32 @@ python -m algotrace plugins install algohone
 
 1. 还没有安装时，点“一键安装”，效果与上面的命令相同。
 2. 填写题目文件夹的完整位置，例如 `D:\题目`。已经在用算砚的，写原来的文件夹。
-3. 算砚启动后，它的页面直接显示在算迹里。上方列出当前班级或分组的弱点，点一下就复制名称，方便搜索。
+3. 算砚启动后，它的页面直接显示在算迹里，明暗和配色与算迹相同。上方列出当前班级或分组的弱点，点一下就复制名称，方便搜索。
 
-- **算砚 0.9.0 和更早的版本不能嵌进来**，会给出按钮，在新窗口里打开。算砚支持嵌入的版本还没有发布，发布后点“更新算砚”。
+- **要算砚 0.10.0 或更高版本才能嵌进来**。更早的版本会给出按钮，在新窗口里打开；点“更新算砚”可以更新。
 - 换到算迹的其他页面再回来，算砚里没写完的内容还在。
 - 关掉算迹时，由它启动的算砚也一起关闭。
+
+## 用令牌限制算迹能做的事
+
+不设置时，算迹可以使用算砚的全部对外接口，与你自己操作一样。想限定范围并留下记录时，在算砚里签发一枚访问令牌，要 0.10.0 或更高版本：
+
+```bash
+algohone token create --root D:\题目
+```
+
+把得到的令牌放进环境变量 `AHO_API_TOKEN`，再运行算迹。不用令牌时要删掉这个变量，设成空的会被拒绝。
+
+| 在算迹里做的事 | 需要的权限 |
+|---|---|
+| 按弱点组卷 | `read_problems`，加 `--save` 时还要 `manage_contests` |
+| 查看站点连接和位置 | `read_problems` |
+| 发布题目 | `read_problems`、`publish` |
+| 创建比赛 | `read_problems`、`create_contest` |
+
+- 一枚令牌只能用于签发时的题目文件夹。算砚用 `algohone token log` 查看每次调用，用 `algohone token revoke 编号` 撤销。
+- 令牌不限制网页里的算砚页面，也不限制 `link`，它直接读取题目文件夹。
+- 令牌用来防止误操作，防不住这台电脑上的恶意程序。
 
 ## 使用题目资料
 
@@ -72,24 +93,25 @@ python -m algotrace algohone pick D:\题目 --save "贪心补弱"    # 按全体
 
 算迹对 OJ 只读取，不写入。发布题目和创建比赛都交给算砚做，用的是算砚里的站点连接，与在算砚的面板里操作相同。
 
-先添加站点连接，已经在算砚里加过的可以直接用：
+先打开算砚，在它的「OJ」页添加站点连接，已经加过的可以直接用：
 
 ```bash
+python -m algotrace algohone open D:\题目                     # 在浏览器里打开算砚
 python -m algotrace algohone sites D:\题目                    # 查看已有的连接
-python -m algotrace algohone sites D:\题目 --add school --kind hoj --base https://oj.example.com --user teacher
+python -m algotrace algohone sites D:\题目 --places school    # 查看可以发布到哪些团队或域
 ```
 
 再发布，题目写它在文件夹里的位置：
 
 ```bash
-python -m algotrace algohone publish D:\题目 贪心/apple 贪心/pear --site school --pid P1001 --pid P1002
+python -m algotrace algohone publish D:\题目 贪心/apple 贪心/pear --site school
 ```
 
-1. 先全部预演，有一道通不过就都不发布。预演不连接 OJ，所以题号在 OJ 上已经有了，要到发布时才会发现；这时会停下，不会覆盖原来的题。
-2. 列出站点、题目和题号，输入 `y` 才继续。
-3. 算砚没有保存登录时输入密码。密码只交给算砚登录，算迹不保存。
+1. 算砚没有保存登录时输入密码。密码只交给算砚登录，算迹不保存。
+2. 先全部预演，并和 OJ 上的题目核对。有一道题不能发布，就都不发布。
+3. 列出站点、每道题是新建还是更新、会改动什么，输入 `y` 才继续。
 
-题目默认先隐藏，加 `--visible` 直接公开。发布到 HOJ 的团队用 `--team 编号`。
+新建的题目会先隐藏，公开要到 OJ 上设置。发布到 HOJ 的团队或 Hydro 的域用 `--place 编号`。中途失败时，已经发布的不会撤回，再运行一次只发布剩下的。
 
 ## 创建比赛
 
@@ -106,4 +128,4 @@ python -m algotrace algohone contest D:\题目 贪心补弱 --site school --star
 | Hydro | `oi`、`ioi`、`acm` | 域中的“创建比赛”权限 |
 | HOJ | `oi`、`acm` | 全站比赛要超级管理员、管理员或题目管理员；团队比赛要团队管理员 |
 
-QDUOJ、UOJ 和 DOMjudge 也由算砚支持，算迹没有测试过。算衡（原 SyncOJ）的场次要在它的后台创建。
+QDUOJ、UOJ 和 DOMjudge 也由算砚支持，算迹没有测试过。算衡（原 SyncOJ）的场次在它的后台创建，也可以[用令牌新建](getting-data.md#新建场次)；把题目发布进场次用 `--place 场次编号`，登录时输入算衡的访问令牌，算迹没有测试过。

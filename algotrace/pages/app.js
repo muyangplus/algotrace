@@ -218,6 +218,20 @@ PAGES.problems = async () => {
   if (!D.page.embeds) return head(title, note) + bar + `<section class="card"><h3>这个版本的算砚不能嵌进来</h3><p class="hint">算砚 ${esc(p.version)} 要在新窗口里打开。以后的版本可以直接显示在这里。</p><div class="acts"><a class="btn go" href="${esc(D.page.url)}" target="_blank" rel="noopener">在新窗口打开算砚</a></div></section>`;
   return { desk: bar, url: D.page.url };
 };
+// 让算砚跟着算迹的明暗和配色。消息的写法见算砚仓库的 docs/api.md
+const dark = matchMedia('(prefers-color-scheme: dark)');
+function paintDesk() {
+  const frame = document.querySelector('#desk iframe');
+  if (!frame) return;
+  const css = getComputedStyle(document.documentElement), colors = {};
+  for (const [name, own] of Object.entries({ page: 'page', background: 'card', text: 'text', textSecondary: 't2', border: 'line', borderStrong: 'line2', accent: 'brand', accentFill: 'fill', danger: 'bad', warning: 'warn', success: 'ok' })) colors[name] = css.getPropertyValue('--' + own).trim();
+  frame.contentWindow.postMessage({ type: 'algohone:theme', scheme: css.colorScheme, colors }, new URL(deskUrl).origin);
+}
+dark.addEventListener('change', paintDesk);
+addEventListener('message', e => {
+  const frame = document.querySelector('#desk iframe');
+  if (frame && e.source === frame.contentWindow && e.origin === new URL(deskUrl).origin && e.data?.type === 'algohone:ready') paintDesk();
+});
 function showDesk(v) {
   const box = $('desk');
   box.hidden = !v; $('out').hidden = !!v;

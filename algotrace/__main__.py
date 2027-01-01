@@ -6,7 +6,7 @@
    python -m algotrace web [存放比赛的文件夹]
    python -m algotrace group list|new|rename|remove|move|undo
    python -m algotrace algohone link|pick|sites|publish|contest <算砚的题目文件夹>
-   python -m algotrace algogauge list|fetch <算衡网址>
+   python -m algotrace algogauge list|fetch|new <算衡网址>
    python -m algotrace plugins
    python -m algotrace api <名称>          给其他程序调用，要求和回答都是 JSON
    python -m algotrace token new|list|revoke
