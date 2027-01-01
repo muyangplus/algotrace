@@ -3,6 +3,8 @@
 得分率、弱点和变化的算法沿用算砚 AlgoHone 的多场分析（src/api/multi.ts，提交 e37994a），另外：
 没有提交的题算 0 分；名次也同方向变化，才说进步或退步。
 
+个人使用时只有自己的成绩，比赛里带有 overall：人数、每道题的平均得分率和自己的名次，全体的数字从它来。
+
 看一个班或组时，先用 Roster.limit 给每场比赛标上当天的成员 members：全体的数字只算他们，
 学生自己的数字仍是全部历史。没有标的，全体就是参加比赛的所有人。
 """
@@ -25,6 +27,8 @@ def everyone(contest):
 def rates(contest, problems=None, who=None):
     """一场比赛里，选中的题和学生的全部得分率。"""
     labels = [p["label"] for p in (contest["problems"] if problems is None else problems)]
+    if who is None and "overall" in contest:
+        return [contest["overall"]["average"][x] for x in labels if x in contest["overall"]["average"]]
     people = everyone(contest) if who is None else [who] if who in contest["scores"] else []
     rows = [contest["scores"][x] for x in people]
     return [row[label] or 0 for row in rows for label in labels if label in row]
@@ -55,7 +59,14 @@ def peers(contest):
 
 
 def rank(contest, who):
-    return place(table(contest), rate(contest, who))
+    return standing(contest, table(contest), who)[0]
+
+
+def standing(contest, rates, who):
+    """-> (名次, 人数)。rates 是 table 的结果。"""
+    if "overall" in contest:
+        return contest["overall"]["rank"], contest["overall"]["count"]
+    return place(rates, rate(contest, who)), len({who, *rates})
 
 
 def table(contest):
@@ -77,9 +88,9 @@ def track(contests, who, known=None):
     rows = []
     for c, average, rates in boards(c for c in contests if who in c["scores"]) if known is None else known:
         if who in c["scores"]:
-            mine = rate(c, who)
+            mine, (at, count) = rate(c, who), standing(c, rates, who)
             rows.append({"id": c["id"], "title": c["title"], "begin": c["begin"], "rate": mine, "average": average,
-                         "gap": mine - average, "rank": place(rates, mine), "count": len({who, *rates})})
+                         "gap": mine - average, "rank": at, "count": count})
     change, trend = None, 0
     if len(rows) >= ENDS * 2:
         first, last = rows[:ENDS], rows[-ENDS:]

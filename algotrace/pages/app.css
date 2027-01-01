@@ -119,3 +119,6 @@ h3.sub{font-size:16.5px;margin-top:14px;padding-top:14px;border-top:1px solid va
 .wk{margin-top:10px}.wk .rows{margin-top:4px}.wk form label{font-size:14px}input[type=password],input[type=datetime-local]{font:inherit;min-height:38px;padding:0 10px;border:1px solid var(--line2);border-radius:9px;background:var(--card);color:var(--text)}.next .q{justify-content:flex-end}
 .pq{display:inline-block;margin:2px 16px 2px 0;white-space:nowrap}
 [data-kit]>*{margin:0 0 16px}[data-kit]>:last-child{margin-bottom:0}
+/* 个人使用 */
+.first nav,.first aside{display:none}.first main>*{max-width:760px;margin-inline:auto}.col{display:grid;gap:16px;align-content:start}.who .card{display:flex;flex-direction:column}.who p{color:var(--t2);margin-top:4px;flex:1}.rows label b{font-weight:600}
+.lockd{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;background:color-mix(in srgb,var(--dot) 12%,var(--card))}.lockd>div{flex:1 1 220px}.lockd .ic{width:24px;height:24px;color:var(--dot)}

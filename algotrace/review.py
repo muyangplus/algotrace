@@ -107,6 +107,17 @@ PREPARE_ASK = """<statement>
 """
 
 
+def locked(folder):
+    """比赛没结束、取数据的账号又不能管理它：不讲评，也不备题。结束后再取一次就解开。"""
+    path = folder / "trace.json"
+    return path.exists() and bool(json.loads(path.read_text("utf-8")).get("locked"))
+
+
+def check_open(folder):
+    if locked(folder):
+        raise ReviewError("比赛还没有结束，不能讲评。结束后再取一次这场比赛的数据，就可以讲评了。")
+
+
 def statement_of(folder, label):
     path = folder / "problems" / f"{label}.md"
     if not path.exists():
@@ -117,6 +128,7 @@ def statement_of(folder, label):
 def prepare(folder, label, say=lambda s: None, model="opus", ask=ask):
     """-> {"unique", "brute", "gen", "usage"}，结果存在 prep/<题号>.json。"""
     from .connect import dump
+    check_open(folder)
     statement = statement_of(folder, label)
     std, _ = given(folder, label)
     key = hashlib.sha256((statement + "\0" + std).encode()).hexdigest()
@@ -359,6 +371,7 @@ def passed(e, before):
 
 def review(folder, name, on=lambda kind, value: None, model="opus", effort="medium", ask=ask):
     """讲评 code/<name>。进度用 on(种类, 内容) 通知：step、facts、text、time、done。"""
+    check_open(folder)
     with ThreadPoolExecutor(1) as pool:
         return _review(folder, name, on, model, effort, ask, pool)
 

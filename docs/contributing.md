@@ -55,6 +55,7 @@ python tools/make_mock.py <文件夹>
 | `docs/tracking.md` | 成绩变化、弱点、知识点、账号对应 |
 | `docs/groups.md` | 班级、分组、成员变动 |
 | `docs/web.md` | 怎样打开网页，各个页面能做什么 |
+| `docs/personal.md` | 学生用自己的账号使用，比赛没结束时的限制 |
 | `docs/lessons.md` | 授课的课程安排、掌握情况、补课规则 |
 | `docs/rounds.md` | 备赛和日常的每一轮：讲评、补弱、再测 |
 | `docs/events.md` | 目标赛事、往届资料、差距和奖项参考的计算 |
