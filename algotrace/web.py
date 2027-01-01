@@ -8,7 +8,10 @@
 学生姓名只在 names=1 时返回，只在本机显示。
 """
 import argparse
+import os
 import secrets
+import signal
+import sys
 import threading
 import webbrowser
 from datetime import date
@@ -16,7 +19,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from . import classroom, plans, routes
+from . import classroom, plans, problems, routes
 from .classroom import ClassroomError
 from .local import POLICY
 from .studio import ReviewHandler, Studio, Way
@@ -33,7 +36,10 @@ class Web:
         self.lock = threading.Lock()        # 读文件、改、写回要连着做完
         self.routes = {}
         self.way = Way()
+        self.port = None
+        self.desk = problems.Desk(self.root, lambda: f"http://127.0.0.1:{self.port}")
         routes.register(self)
+        problems.routes(self)
 
     def route(self, method, path):
         def add(f):
@@ -114,7 +120,20 @@ class Web:
     def server(self, port=0):
         server = ThreadingHTTPServer(("127.0.0.1", port), self.handler())
         server.daemon_threads = True
+        self.port = server.server_address[1]
         return server
+
+
+def on_close(stop):
+    """关掉命令行窗口时也收尾，不留下还在运行的算砚。"""
+    if os.name == "nt":
+        import ctypes
+        kind = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)
+        on_close.keep = kind(lambda event: stop() or 0)      # 要一直留着，系统会回来调用
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(on_close.keep, True)
+    else:
+        for name in (signal.SIGHUP, signal.SIGTERM):
+            signal.signal(name, lambda *_: sys.exit())
 
 
 def main(argv):
@@ -123,7 +142,9 @@ def main(argv):
     ap.add_argument("--port", type=int, default=0, help="网页的端口，默认自动选择")
     ap.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
     args = ap.parse_args(argv)
-    server = Web(args.root).server(args.port)
+    web = Web(args.root)
+    server = web.server(args.port)
+    on_close(web.desk.close)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"算迹：{url}\n关掉这个窗口就结束。", flush=True)
     if not args.no_open:
@@ -132,3 +153,5 @@ def main(argv):
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        web.desk.close()
