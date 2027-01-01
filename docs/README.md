@@ -8,6 +8,7 @@
 | 从 HOJ、Hydro 或算衡取得比赛 | [取得比赛数据](getting-data.md) |
 | 查看学生在一场比赛中的得分变化 | [时段分数图](timeline.md) |
 | 讲评学生代码 | [代码讲评](review.md) |
+| 在 Claude Code、Codex 等平台中使用算迹 | [在 Agent 平台中使用算迹](agents.md) |
 | 查看多场比赛的成绩变化和弱点 | [成绩跟踪和弱点分析](tracking.md) |
 | 建立班级和分组，调整学生所在的班级 | [学生与班级](groups.md) |
 | 在浏览器中使用算迹 | [网页](web.md) |

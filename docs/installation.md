@@ -26,7 +26,7 @@ Windows 上没有 `python` 命令时，请将命令中的 `python` 替换为 `py
 
 | 功能 | 需要 |
 |---|---|
-| [代码讲评](review.md) | `g++`，以及已登录的 Claude Code 或 Claude API 密钥 |
+| [代码讲评](review.md) | `g++`，以及任意一种[讲评方式](review.md#讲评方式) |
 | [与算砚联动](algohone.md) | 算砚，可以[由算迹安装](algohone.md#安装算砚) |
 
 ## 更新

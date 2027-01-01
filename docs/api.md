@@ -23,7 +23,7 @@ python -m algotrace token revoke 1    # 撤销，立即生效
 | `read_names` | 读取学生的姓名和账号。其他权限仅能读取学生编号 |
 | `manage_students` | 建立班级，调整成员，合并学生编号 |
 | `manage_topics` | 填写和确认题目的知识点、难度 |
-| `review` | 调用 Claude 讲评代码，将消耗使用者的 Claude 额度 |
+| `review` | 讲评代码，运行和验证代码，保存讲评。由算迹调用模型时，消耗使用者的额度 |
 | `fetch` | 从 OJ 或算衡取得比赛 |
 
 令牌用于防止误操作并保留记录，无法防范本机上的恶意程序，此类程序可以直接读取数据文件。
@@ -35,7 +35,7 @@ echo '{"contest": "oj.example.com-1001"}' | python -m algotrace api results --ro
 ```
 
 - 在 Windows PowerShell 5.1 中，请先运行 `$OutputEncoding = New-Object System.Text.UTF8Encoding $false`，否则传入的中文会变为问号，且算迹无法检测。
-- 令牌存放在环境变量 `ALGOTRACE_API_TOKEN` 中。设置后，`api` 仅能执行令牌允许的操作，其他命令不可用。未设置时不作限制。
+- 令牌存放在环境变量 `ALGOTRACE_API_TOKEN` 中。设置后，`api` 和 [`mcp`](agents.md) 仅能执行令牌允许的操作，其他命令不可用。未设置时不作限制。
 - 请求为一个 JSON 对象，写入标准输入，编码为 UTF-8。无参数时可以留空。包含无法识别的字段时不执行。
 - 响应为标准输出中的一行 JSON，均包含 `api`、`ok` 和 `message`，失败时还包含 `error`。进度写入标准错误。
 - 后续版本仅增加接口和字段，不改名、不删除。必须作不兼容改动时，`api` 加 1，当前为 `1`。`message`、`lines` 和 `verdict` 供人阅读，请勿用程序解析。
@@ -71,7 +71,12 @@ echo '{"contest": "oj.example.com-1001"}' | python -m algotrace api results --ro
 | `merge-students` | `manage_students` | `keep`*、`other`* | 将 `other` 合并到 `keep`，不可撤销，需要确认 |
 | `set-topics` | `manage_topics` | `contest`*、`problem`*、`topics`*、`difficulty` | 填写知识点和难度 |
 | `confirm-topics` | `manage_topics` | `contest`*、`problem`* | 确认待确认的知识点 |
-| `review` | `review` | `contest`*、`file`*、`engine` | [讲评](review.md)一份代码，可能需要数分钟 |
+| `problem` | `read_code` | `contest`*、`problem`* | 题面 |
+| `review` | `review` | `contest`*、`file`*、`engine`、`model` | [讲评](review.md)一份代码，可能需要数分钟。不填 `engine` 时使用讲评页面中选择的方式 |
+| `start-review` | `review` | `contest`*、`file`* | 由调用方的模型讲评时，取得材料和格式。`prepared` 为 `false` 时，返回备题要求 |
+| `prepare` | `review` | `contest`*、`problem`*、`unique`*、`brute`*、`gen`* | 核对并保存暴力解法和生成器，未通过时 `reason` 为原因 |
+| `examine` | `review` | `contest`*、`problem`*、`code`* | 检查一份代码，不保存 |
+| `save-review` | `review` | `contest`*、`file`*、`text`*、`by`、`keep` | 验证并保存讲评。未通过验证时不保存，`keep` 为 `true` 时保存并注明 |
 | `fetch` | `fetch` | `url`*、`login`*、`contest`、`site` | [取得比赛](getting-data.md)，见下文 |
 
 `fetch` 的 `login` 是 `{"user": "…", "password": "…"}` 或 `{"token": "…"}`，仅用于本次请求，不保存。HOJ 的 `url` 为比赛页面的网址，必须使用 https；算衡的 `url` 为管理端的网址，`contest` 为场次编号，仅支持令牌。

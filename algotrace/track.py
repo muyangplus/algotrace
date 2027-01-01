@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import claude_api, claude_cli, classroom, personal, stats
 from .classroom import CLAUDE, ClassroomError, Topics
-from .claude_cli import ClaudeError
+from .claude_cli import ModelError
 from .plans import merge_students
 from .roster import Roster
 
@@ -141,5 +141,5 @@ def main(argv):
         print(report(data, args.student, lambda x: f"{x} {real[x]}" if x in real else x, args.group))
         for a, b, why in classroom.same_person(root, people):
             print(f"提示：{a} 和 {b} 在不同站点上{why}。确认为同一名学生时，请运行 track --same {a} {b}")
-    except (ClassroomError, ClaudeError) as e:
+    except (ClassroomError, ModelError) as e:
         sys.exit(f"[错误] {e}")

@@ -18,7 +18,7 @@ PERMISSIONS = {
     "read_names": "读取学生的姓名和账号",
     "manage_students": "建立班级，调整成员，合并学生编号",
     "manage_topics": "填写和确认题目的知识点、难度",
-    "review": "调用 Claude 讲评代码，将消耗使用者的 Claude 额度",
+    "review": "讲评代码，运行和验证代码，保存讲评；由算迹调用模型时消耗使用者的额度",
     "fetch": "从 OJ 或算衡取得比赛",
 }
 DAYS, WRITE_DAYS = 30, 7

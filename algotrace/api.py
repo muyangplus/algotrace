@@ -15,13 +15,15 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import algogauge, claude_api, claude_cli, classroom, connect, stats
-from .claude_cli import ClaudeError
+from . import algogauge, classroom, connect, stats
+from .claude_cli import ModelError
 from .classroom import ClassroomError, Topics
+from .engines import ENGINES, Way
 from .hoj_client import HojClient, HojError, parse_url
 from .hydro_export import ExportError
 from .plans import merge_students as merge_students_records
-from .review import ReviewError, review, verdict
+from .review import (PREPARE, REVIEW, ReviewError, check_open, examine, facts, fixed_code, given, keep, keep_prep, missing, passed,
+                     prepare_prompt, prepared, review, review_prompt, source, statement_of, verdict)
 from .roster import KINDS, Roster, check_day
 from .tokens import DAYS, PERMISSIONS, WRITE_DAYS, Codes, Refused, Tokens, writes
 
@@ -130,6 +132,7 @@ def code(root, q, page):
     if q["file"] is None:
         return {"files": files(folder, who)}
     path = one_file(folder, q["file"])
+    check_open(folder)
     entry = next(x for x in files(folder, who) if x["file"] == path.name)
     done = classroom.read(folder / "review" / f"{path.stem}.json", None)
     return {**entry, "code": path.read_text("utf-8"), "review": done and {"text": done.get("text", ""), "verdict": verdict(done)}}
@@ -273,15 +276,96 @@ def confirm_topics(root, q, page):
 
 # ── 讲评、取得比赛 ──
 
-@operation("review", "review", contest=(str, NEED), file=(str, NEED), engine=(str, "cli"))
+@operation("review", "review", contest=(str, NEED), file=(str, NEED), engine=(str, None), model=(str, None))
 def review_code(root, q, page):
+    """接口地址只用使用者自己保存的，不能由调用方指定，否则密钥和代码会被发到别处。"""
     _, folder, _ = chosen(root, q["contest"])
     one_file(folder, q["file"])
-    if q["engine"] not in ("cli", "api"):
-        raise usage("engine 只能是 cli 或 api")
+    if q["engine"] not in (None, *ENGINES):
+        raise usage(f"engine 只能是 {'、'.join(ENGINES)}")
+    way = Way(q["engine"], q["model"], path=root / "private" / "engine.json")
     done = review(folder, q["file"], lambda kind, value: kind == "step" and print(value, flush=True),
-                  ask=claude_cli.ask if q["engine"] == "cli" else claude_api.asker(""))
-    return {"text": done["text"], "verdict": verdict(done), "verified": done["ok"]}
+                  way.model, way.effort, way.ask(), way.label())
+    return {"text": done["text"], "verdict": verdict(done), "verified": done["ok"], "by": way.label()}
+
+
+# 以下四个接口由调用方自己的模型讲评，算迹只负责备题核对、对拍、验证和保存，见 docs/agents.md
+
+def task(root, q):
+    _, folder, _ = chosen(root, q["contest"])
+    check_open(folder)
+    label = q["problem"] if "problem" in q else source(folder, one_file(folder, q["file"]).name)[0]
+    label = classroom.safe(label)
+    return folder, label, prepared(folder, label)
+
+
+@operation("problem", "read_code", contest=(str, NEED), problem=(str, NEED))
+def problem(root, q, page):
+    folder, label, prep = task(root, q)
+    return {"problem": label, "statement": statement_of(folder, label), "prepared": bool(prep)}
+
+
+@operation("start-review", "review", contest=(str, NEED), file=(str, NEED))
+def start_review(root, q, page):
+    folder, label, prep = task(root, q)
+    code = source(folder, q["file"])[1]
+    if not prep:
+        return {"prepared": False, "problem": label, "instructions": PREPARE, "task": prepare_prompt(folder, label)}
+    found = first_look(folder, q["file"], label, prep)
+    return {"prepared": True, "problem": label, "instructions": REVIEW, "task": review_prompt(folder, label, code, facts(found, prep["unique"]))}
+
+
+def first_look(folder, name, label, prep):
+    """原代码的检查结果。保存下来，讲评中的反例才能与保存时的一致。"""
+    code = source(folder, name)[1]
+    mark = hashlib.sha256((prep["key"] + prep["brute"] + prep["gen"] + code).encode()).hexdigest()
+    path = folder / "prep" / "first" / f"{Path(name).stem}.json"
+    old = classroom.read(path, {})
+    if old.get("mark") != mark:
+        found = examine(code, statement_of(folder, label), prep, given(folder, label)[1], folder / "prep" / "bin")
+        old = {"mark": mark, "found": found}
+        connect.dump(path, old)
+    return old["found"]
+
+
+@operation("prepare", "review", contest=(str, NEED), problem=(str, NEED), unique=(bool, NEED), brute=(str, NEED), gen=(str, NEED))
+def prepare_problem(root, q, page):
+    folder, label, _ = task(root, q)
+    done, error = keep_prep(folder, label, q["unique"], q["brute"], q["gen"])
+    return {"prepared": bool(done), "problem": label, "reason": error}
+
+
+def ready(prep):
+    if not prep:
+        raise ReviewError("该题尚未备题，或题面、标程有变化。请先调用 start-review，按要求提交暴力解法和生成器。")
+    return prep
+
+
+@operation("examine", "review", contest=(str, NEED), problem=(str, NEED), code=(str, NEED))
+def examine_code(root, q, page):
+    folder, label, prep = task(root, q)
+    found = examine(q["code"], statement_of(folder, label), ready(prep), given(folder, label)[1], folder / "prep" / "bin")
+    return {"passed": passed(found, None), "facts": facts(found, prep["unique"])}
+
+
+@operation("save-review", "review", contest=(str, NEED), file=(str, NEED), text=(str, NEED), by=(str, ""), keep=(bool, False))
+def save_review(root, q, page):
+    """改好的代码未通过验证时不保存，keep 为 true 时照样保存，并注明未通过。"""
+    folder, label, prep = task(root, q)
+    if missing(q["text"]):
+        raise usage(f"讲评缺少小节：{'、'.join(missing(q['text']))}。标题须与要求完全一致。")
+    fix = fixed_code(q["text"])
+    if not fix:
+        raise usage("「改好的代码」中没有代码块")
+    begin = time.monotonic()
+    before = first_look(folder, q["file"], label, ready(prep))
+    after = examine(fix, statement_of(folder, label), prep, given(folder, label)[1], folder / "prep" / "bin")
+    good = passed(after, before)
+    if not good and not q["keep"]:
+        return {"saved": False, "verified": False, "facts": facts(after, prep["unique"])}
+    by = " ".join(q["by"].split())[:60]
+    done = keep(folder, q["file"], prep, before, after, q["text"], {"seconds": {"验证": round(time.monotonic() - begin, 1)}, "usd": None, "by": by})
+    return {"saved": True, "verified": done["ok"], "verdict": verdict(done)}
 
 
 @operation("fetch", "fetch", url=(str, NEED), login=(dict, NEED), contest=(int, None), site=(str, None))
@@ -378,7 +462,7 @@ def call(root, name, text, token="", page=lambda trace: ""):
         answer = {"api": VERSION, "ok": True, "message": "", **perform(root, name, text, entry, page, seen)}
     except Refused as e:
         answer = {"api": VERSION, "ok": False, "error": e.code, "message": str(e), **getattr(e, "shown", {})}
-    except (ClassroomError, ReviewError, ClaudeError, HojError, ExportError, OSError) as e:
+    except (ClassroomError, ReviewError, ModelError, HojError, ExportError, OSError) as e:
         answer = {"api": VERSION, "ok": False, "error": "failed", "message": str(e)}
     except Exception as e:      # 出了没想到的错，也要回答一行 JSON
         answer = {"api": VERSION, "ok": False, "error": "failed", "message": f"程序出错：{type(e).__name__} {e}"}

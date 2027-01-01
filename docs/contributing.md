@@ -51,7 +51,8 @@ python tools/make_mock.py <文件夹>
 | `docs/releasing.md` | 版本号、更新日志的写法、发版步骤 |
 | `docs/getting-data.md` | 数据来源、权限、文件位置、身份信息 |
 | `docs/timeline.md` | 查看方法、核对、赛制与限制 |
-| `docs/review.md` | 备题、讲评、Claude、运行限制 |
+| `docs/review.md` | 备题、讲评、讲评方式、运行限制 |
+| `docs/agents.md` | 在 Agent 平台中安装，MCP 工具，权限 |
 | `docs/tracking.md` | 成绩变化、弱点、知识点、账号对应 |
 | `docs/groups.md` | 班级、分组、成员变动 |
 | `docs/web.md` | 网页的打开方式，各页面的功能 |

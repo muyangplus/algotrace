@@ -105,8 +105,8 @@ const ME = {
     },
     setup: () => head('设置', '') + only(`<h3>使用方式</h3><p class="hint">当前为个人使用。${R.contests.length ? '教学使用时，请指定另一个文件夹：python -m algotrace web &lt;文件夹&gt;' : ''}</p>${R.contests.length ? '' : '<div class="acts"><button class="btn" data-do="mode" data-mode="teacher">改为教学使用</button></div>'}`) +
       only(`<h3>OJ 账号</h3>${R.me.accounts.length ? `<ul class="rows">${R.me.accounts.map(a => row(`<b>${esc(a.site)}</b><span class="hint">${esc(a.username || '')}${a.last ? `，最近取得：${md(a.last)}` : ''}</span><button class="btn x" data-do="my-again" data-base="${esc(a.base)}">取得比赛</button>`)).join('')}</ul>` : ''}<div class="acts"><button class="btn ${R.me.accounts.length ? '' : 'go'}" data-do="my-again" data-base="">${R.me.accounts.length ? '连接另一个站点' : '连接账号'}</button></div>`) +
-      only('<h3>代码讲评</h3><p class="hint">代码讲评需要使用本人的 Claude 账号，账号持有人须年满 18 岁。未使用 Claude 时，其他页面不受影响，可以将题目标为已看懂。</p>') +
-      only(`<h3>我的数据</h3><p class="hint">数据仅保存在本机，不会上传给教师或算迹的作者。讲评时，仅向 Claude 发送题面和去除身份信息后的代码。</p><div class="acts">${mine.sure ? '<span>将删除比赛、代码、讲评和目标赛事，删除后不可恢复。</span><button class="btn" data-do="my-clear">确认删除</button><button class="btn" data-do="my-keep">取消</button>' : '<button class="btn" data-do="my-ask">删除全部数据</button>'}</div>`),
+      only('<h3>代码讲评</h3><p class="hint">代码讲评需要使用本人的 Agent 平台账号或 API 密钥，并符合服务商的年龄要求，例如 Claude 账号持有人须年满 18 岁。不使用代码讲评时，其他页面不受影响，可以将题目标为已看懂。</p>') +
+      only(`<h3>我的数据</h3><p class="hint">数据仅保存在本机，不会上传给教师或算迹的作者。讲评时，仅向所选的模型服务发送题面和去除身份信息后的代码。</p><div class="acts">${mine.sure ? '<span>将删除比赛、代码、讲评和目标赛事，删除后不可恢复。</span><button class="btn" data-do="my-clear">确认删除</button><button class="btn" data-do="my-keep">取消</button>' : '<button class="btn" data-do="my-ask">删除全部数据</button>'}</div>`),
   },
   async look(page) {
     const L = await api('/api/me/contests?' + new URLSearchParams({ base: mine.base, page, keyword: mine.keyword }));

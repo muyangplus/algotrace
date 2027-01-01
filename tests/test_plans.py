@@ -145,8 +145,8 @@ class Pages(Server):
         def ask(*a, **k):
             seen.append(self.call("GET", "/api/roster")[0])
             seen.append(self.call("POST", base + "/api/review", {"name": "S1-A-1.cpp"})[0])
-            raise claude_cli.ClaudeError("停")
-        with mock.patch("algotrace.studio.review", lambda *a: a[-1]()), mock.patch.object(claude_cli, "ask", ask):
+            raise claude_cli.ModelError("停")
+        with mock.patch("algotrace.studio.review", lambda *a: a[-2]()), mock.patch.object(claude_cli, "ask", ask):
             text = self.call("POST", base + "/api/review", {"name": "S1-A-1.cpp"})[1]
         self.assertEqual((seen, "停" in text), ([200, 409], True))
 

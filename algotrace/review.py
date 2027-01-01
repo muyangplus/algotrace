@@ -1,7 +1,7 @@
-"""讲评一份学生代码：先在本机找反例，再让 Claude 讲思路、错误和改法，最后在本机验证改法。
+"""讲评一份学生代码：先在本机找反例，再让模型讲思路、错误和改法，最后在本机验证改法。
 
-备题（每题一次，约一两分钟，课前做）：让 Claude 按题面写暴力解法和数据生成器，用样例核对。
-讲评（每份代码）：编译 -> 样例 -> 和暴力解法对拍，找最小的反例 -> Claude 讲解 -> 验证改好的代码。
+备题（每题一次，约一两分钟，课前做）：让模型按题面写暴力解法和数据生成器，用样例核对。
+讲评（每份代码）：编译 -> 样例 -> 和暴力解法对拍，找最小的反例 -> 模型讲解 -> 验证改好的代码。
 教师给的标程和测试数据放在 given/<题号>/，有就用，没有也行。
 """
 import difflib
@@ -16,7 +16,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .claude_cli import ClaudeError, ask
+from .claude_cli import ModelError, ask
 from .sandbox import risky, run
 
 THREADS = max(2, min(8, (os.cpu_count() or 4) - 2))
@@ -41,7 +41,7 @@ def compile_cpp(code, folder):
     if os.name == "nt":
         argv[1:1] = ["-static", "-Wl,--stack,268435456"]
     try:
-        p = subprocess.run(argv, cwd=folder, capture_output=True, timeout=60)
+        p = subprocess.run(argv, cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
     except subprocess.TimeoutExpired:
         return None, "编译超过 60 秒"
     if p.returncode:
@@ -125,30 +125,49 @@ def statement_of(folder, label):
     return path.read_text("utf-8")
 
 
-def prepare(folder, label, say=lambda s: None, model="opus", ask=ask):
-    """-> {"unique", "brute", "gen", "usage"}，结果存在 prep/<题号>.json。"""
+def prepared(folder, label):
+    """已有的备题结果；没有备题，或题面、标程在备题之后有变化时是 None。"""
+    path = folder / "prep" / f"{label}.json"
+    old = json.loads(path.read_text("utf-8")) if path.exists() else {}
+    return old if old.get("key") == prep_key(folder, label) else None
+
+
+def prep_key(folder, label):
+    return hashlib.sha256((statement_of(folder, label) + "\0" + given(folder, label)[0]).encode()).hexdigest()
+
+
+def prepare_prompt(folder, label):
+    std = given(folder, label)[0]
+    return PREPARE_ASK.format(statement=statement_of(folder, label), std=f"<reference>\n{std}\n</reference>\n" if std else "")
+
+
+def keep_prep(folder, label, unique, brute, gen, usd=0):
+    """核对暴力解法和生成器，通过后保存。-> (备题结果或 None, 错误信息)"""
     from .connect import dump
     check_open(folder)
-    statement = statement_of(folder, label)
-    std, _ = given(folder, label)
-    key = hashlib.sha256((statement + "\0" + std).encode()).hexdigest()
-    path = folder / "prep" / f"{label}.json"
-    if path.exists():
-        old = json.loads(path.read_text("utf-8"))
-        if old.get("key") == key:
-            return old
-    bin_ = folder / "prep" / "bin"
-    prompt = PREPARE_ASK.format(statement=statement, std=f"<reference>\n{std}\n</reference>\n" if std else "")
+    error = check_prepared(brute, gen, given(folder, label)[0], statement_of(folder, label), folder / "prep" / "bin")
+    if error:
+        return None, error
+    result = {"key": prep_key(folder, label), "unique": unique, "brute": brute, "gen": gen, "usd": usd}
+    dump(folder / "prep" / f"{label}.json", result)
+    return result, ""
+
+
+def prepare(folder, label, say=lambda s: None, model="opus", ask=ask):
+    """-> {"unique", "brute", "gen", "usage"}，结果存在 prep/<题号>.json。"""
+    check_open(folder)
+    old = prepared(folder, label)
+    if old:
+        return old
+    prompt = prepare_prompt(folder, label)
     problem, usd = "", 0
     for attempt in range(2):
         say("正在备题：生成暴力解法和数据生成器" if not attempt else "备题未通过核对，正在重新生成")
         text, usage = ask(PREPARE, prompt + problem, model=model, effort="medium")
         usd += usage.get("usd") or 0
         brute, gen = tag(text, "brute"), tag(text, "gen")
-        error = check_prepared(brute, gen, std, statement, bin_)
-        if not error:
-            result = {"key": key, "unique": "yes" in tag(text, "unique").lower(), "brute": brute, "gen": gen, "usd": usd}
-            dump(path, result)
+        result, error = keep_prep(folder, label, "yes" in tag(text, "unique").lower(), brute, gen, usd)
+        if result:
             return result
         problem = f"\n你上次写的程序没有通过核对：{error}\n上次的暴力解法：\n{brute}\n上次的生成器：\n{gen}\n请改正后按同样格式重新输出全部标签。"
     raise ReviewError("备题失败：" + error)
@@ -229,7 +248,7 @@ def fuzz(exe, prep, bin_, seconds, mb, budget=6.0, each=240, cache=None):
 
 
 def warm(prep, bin_, cache, budget=6.0, each=240):
-    """等 Claude 讲解的时候，先把验证要用的小数据准备好，改法一写完就能测。"""
+    """等模型讲解的时候，先把验证要用的小数据准备好，改法一写完就能测。"""
     end = time.monotonic() + budget
     with ThreadPoolExecutor(THREADS) as pool:
         for size in (1, 2, 3):
@@ -369,15 +388,51 @@ def passed(e, before):
     return not (e["data"] and e["data"]["failed"])
 
 
-def review(folder, name, on=lambda kind, value: None, model="opus", effort="medium", ask=ask):
-    """讲评 code/<name>。进度用 on(种类, 内容) 通知：step、facts、text、time、done。"""
+TITLES = ("一句话", "你的思路", "错在哪里", "反例", "改好的代码", "怎么改", "记住一点")
+
+
+def missing(text):
+    return [t for t in TITLES if not section(text, t)]
+
+
+def source(folder, name):
+    """-> (题号, 代码)"""
+    m = re.fullmatch(r"(S\d+)-(\w+)-(\d+)\.(\w+)", name)
+    path = folder / "code" / name
+    if not m or not path.is_file():
+        raise ReviewError("未找到该代码")
+    if m[4] not in ("cpp", "c"):
+        raise ReviewError("目前仅支持 C 和 C++ 代码")
+    return m[2], path.read_text("utf-8")
+
+
+def review_prompt(folder, label, code, found):
+    numbered = "\n".join(f"{i:3}| {line}" for i, line in enumerate(code.rstrip("\n").split("\n"), 1))
+    std = given(folder, label)[0]
+    return REVIEW_ASK.format(statement=statement_of(folder, label), code=numbered, facts=found,
+                             std=f"<reference>教师给的标程，只用来判断对错，不要照抄：\n{std}\n</reference>\n" if std else "")
+
+
+def keep(folder, name, prep, before, after, text, more):
+    """保存讲评。"""
+    from .connect import dump
+    label, code = source(folder, name)
+    result = {"name": name, "code": code, "text": text, "fixed": fixed_code(text), "before": before, "after": after,
+              "ok": bool(after and passed(after, before)), "unique": prep["unique"], "std": bool(given(folder, label)[0]), **more}
+    stem = folder / "review" / Path(name).stem
+    dump(stem.with_suffix(".json"), result)
+    dump(stem.with_suffix(".md"), markdown(result))
+    return result
+
+
+def review(folder, name, on=lambda kind, value: None, model="opus", effort="medium", ask=ask, by=""):
+    """讲评 code/<name>。by 是讲评所用平台和模型的名称。进度用 on(种类, 内容) 通知：step、facts、text、time、done。"""
     check_open(folder)
     with ThreadPoolExecutor(1) as pool:
-        return _review(folder, name, on, model, effort, ask, pool)
+        return _review(folder, name, on, model, effort, ask, by, pool)
 
 
-def _review(folder, name, on, model, effort, ask, pool):
-    from .connect import dump
+def _review(folder, name, on, model, effort, ask, by, pool):
     begin = time.monotonic()
     took = {}
 
@@ -385,13 +440,7 @@ def _review(folder, name, on, model, effort, ask, pool):
         took[key] = round(time.monotonic() - begin, 1)
         on("time", dict(took))
 
-    m = re.fullmatch(r"(S\d+)-(\w+)-(\d+)\.(\w+)", name)
-    path = folder / "code" / name
-    if not m or not path.is_file():
-        raise ReviewError("未找到该代码")
-    if m[4] not in ("cpp", "c"):
-        raise ReviewError("目前仅支持 C 和 C++ 代码")
-    label, code = m[2], path.read_text("utf-8")
+    label, code = source(folder, name)
     statement = statement_of(folder, label)
     prep = prepare(folder, label, lambda s: on("step", s), model, ask)
     lap("备题")
@@ -405,9 +454,7 @@ def _review(folder, name, on, model, effort, ask, pool):
     on("step", "正在讲解")
     if prep["unique"] and not before["error"]:
         pool.submit(warm, prep, bin_, cache)
-    numbered = "\n".join(f"{i:3}| {line}" for i, line in enumerate(code.rstrip("\n").split("\n"), 1))
-    prompt = REVIEW_ASK.format(statement=statement, code=numbered, facts=facts(before, prep["unique"]),
-                               std=f"<reference>教师给的标程，只用来判断对错，不要照抄：\n{std}\n</reference>\n" if std else "")
+    prompt = review_prompt(folder, label, code, facts(before, prep["unique"]))
     seen, early = [], []
 
     def text_in(part):
@@ -425,6 +472,8 @@ def _review(folder, name, on, model, effort, ask, pool):
     text, usage = ask(REVIEW, prompt, text_in, model=model, effort=effort)
     usd = usage.get("usd") or 0
     lap("讲解写完")
+    if missing(text):
+        raise ReviewError(f"模型未按要求的格式输出，缺少：{'、'.join(missing(text))}。请重试，或更换模型。")
     after = None
     for attempt in range(2):
         fix = fixed_code(text)
@@ -445,12 +494,7 @@ def _review(folder, name, on, model, effort, ask, pool):
             if section(more, title):
                 text = replace_section(text, title, section(more, title))
     lap("全部完成")
-    result = {"name": name, "code": code, "text": text, "fixed": fixed_code(text), "before": before, "after": after,
-              "ok": bool(after and passed(after, before)), "unique": prep["unique"], "std": bool(std),
-              "seconds": took, "usd": usd, "model": model, "effort": effort}
-    out = folder / "review"
-    dump(out / f"{path.stem}.json", result)
-    dump(out / f"{path.stem}.md", markdown(result))
+    result = keep(folder, name, prep, before, after, text, {"seconds": took, "usd": usd, "model": model, "effort": effort, "by": by})
     on("done", result)
     return result
 
@@ -475,6 +519,8 @@ def verdict(r):
         lines.append(f"改好的代码{'通过了全部' if r['ok'] else '**未全部通过**，请勿直接使用；共测试'} {a['tests']} 组随机小数据{big}。未提交到 OJ。")
         if a["data"]:
             lines.append(f"教师提供的测试数据 {a['data']['count']} 组，修改后未通过 {len(a['data']['failed'])} 组。")
+    if r.get("by"):
+        lines.append(f"讲评由 {r['by']} 生成。")
     return "\n".join("- " + x for x in lines)
 
 
