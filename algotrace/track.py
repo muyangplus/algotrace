@@ -2,11 +2,13 @@
 import argparse
 import json
 import sys
+from datetime import date
 from pathlib import Path
 
 from . import claude_api, claude_cli, classroom, stats
 from .classroom import CLAUDE, ClassroomError, Topics
 from .claude_cli import ClaudeError
+from .roster import Roster
 
 TREND = {1: "，在进步", -1: "，在退步", 0: ""}
 
@@ -42,8 +44,10 @@ def guess(root, contests, ask, model, say=print):
         say(f"{c['title']} {p['label']} {p['title']}：{'、'.join(found)}，难度 {level or '未定'}（待确认）")
 
 
-def report(data, who=None, name=lambda x: x):
+def report(data, who=None, name=lambda x: x, group=None):
     contests, lines = data["contests"], []
+    if group:
+        lines.append(f"「{group}」，全体只算比赛当天的成员")
     if who:
         t = stats.track(contests, who)
         lines.append(f"{name(who)}：{len(t['contests'])} 场比赛" + (
@@ -77,6 +81,7 @@ def main(argv):
     ap = argparse.ArgumentParser(prog="algotrace track", description="把多场比赛连起来，看成绩变化和弱点")
     ap.add_argument("root", nargs="?", default="data", help="connect 存放比赛的文件夹，默认 data")
     ap.add_argument("--student", metavar="编号", help="只看一名学生，例如 S3")
+    ap.add_argument("--group", metavar="名称", help="只看一个班级或分组，用 group 命令管理")
     ap.add_argument("--contest", action="append", metavar="文件夹名", help="只计入这场比赛，可以写几次")
     ap.add_argument("--names", action="store_true", help="显示姓名（默认只显示编号）")
     ap.add_argument("--guess", action="store_true", help="让 Claude 读题面，判断还没有知识点的题")
@@ -97,6 +102,9 @@ def main(argv):
             people = classroom.register(root)
             people.merge(*args.same, classroom.load(root)["contests"])
             people.save()
+            roster = Roster(root)
+            if roster.merge(*args.same):
+                roster.save()
             changed = True
         if args.set:
             name, _, label = args.set[0].rpartition("/")
@@ -120,9 +128,13 @@ def main(argv):
             data = classroom.load(root, args.contest)
         if args.student and args.student not in data["people"]:
             raise ClassroomError(f"这些比赛里没有学生 {args.student}")
+        if args.group:
+            roster = Roster(root)
+            now = roster.at(args.group, date.today().isoformat())
+            data = {"contests": roster.limit(data["contests"], args.group), "people": [x for x in data["people"] if x in now]}
         people = classroom.register(root)
         real = classroom.names(root, people) if args.names else {}
-        print(report(data, args.student, lambda x: f"{x} {real[x]}" if x in real else x))
+        print(report(data, args.student, lambda x: f"{x} {real[x]}" if x in real else x, args.group))
         for a, b, why in classroom.same_person(root, people):
             print(f"提示：{a} 和 {b} 在不同站点上{why}。是同一个人就运行 track --same {a} {b}")
     except (ClassroomError, ClaudeError) as e:
