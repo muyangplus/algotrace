@@ -232,6 +232,7 @@ def load(root, only=None):
     """-> {"contests": [...], "people": [编号]}，正好交给 stats。
 
     scores[编号][题号] 是得分率 0 到 1；参加了但没有提交是 None；没参加的人不在 scores 里。
+    交了但还没有评测的题（只有算衡的考试会有）不在那个人的成绩里，不当作 0 分。
     """
     root = Path(root)
     people, topics, contests = register(root), Topics(root), []
@@ -245,9 +246,15 @@ def load(root, only=None):
             row = scores[who] = {}
             for p in trace["problems"]:
                 got = s["problems"].get(str(p["pid"]))
-                row[p["label"]] = None if got is None else (got["score"] or 0) / p["full"]
+                if got is not None and got["score"] is None:
+                    continue
+                row[p["label"]] = None if got is None else got["score"] / p["full"]
                 if (local, safe(p["label"])) in notes:
                     done[who, p["label"]] = notes[local, safe(p["label"])]
+            if not row:
+                del scores[who]
+        if not scores:      # 整场都还没有评测
+            continue
         contests.append({
             "id": folder.name, "title": trace["title"], "begin": trace["begin"], "rule": trace["rule"],
             "problems": [{"label": p["label"], "title": p["title"], **topics.get(folder, p["label"])} for p in trace["problems"]],

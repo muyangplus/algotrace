@@ -17,8 +17,7 @@ CATALOG = (
     {"id": "algohone", "name": "算砚 AlgoHone", "page": "出题、验题、造数据", "probe": algohone_service.version, "since": (0, 8, 0),
      "always": {"link": "使用题目资料"}, "can": {"pick": "按弱点组卷", "publish": "发布题目", "contest": "创建比赛"},
      "install": algohone_install, "help": "可以由算迹安装：" + algohone_service.INSTALL},
-    {"id": "algogauge", "name": "算衡 AlgoGauge（原 SyncOJ）", "can": {"exam": "取得模拟考的成绩和代码"}, "ready": False,
-     "help": "算迹还没有接上算衡"},
+    {"id": "algogauge", "name": "算衡 AlgoGauge（原 SyncOJ）", "can": {"exam": "取得模拟考的成绩和代码"}},
 )
 
 
