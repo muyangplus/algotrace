@@ -4,34 +4,37 @@
 <title>代码讲评</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTUiIGZpbGw9IiMyNTYzZWIiLz48cGF0aCBkPSJNMTIgNDhIMjRWMzVIMzhWMjBINTAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSI2IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48Y2lyY2xlIGN4PSI1MCIgY3k9IjIwIiByPSI3IiBmaWxsPSIjZmJiZjI0Ii8+PC9zdmc+">
 <style>
-:root{color-scheme:light;--bg:#f5f7fb;--card:#fff;--soft:#eff6ff;--line:#e8ebf2;--line2:#d5d9e3;--ink:#1d2433;--ink2:#5b6478;--ink3:#687087;--link:#1d6bd0;--on:#fff;--ac:#15803d;--bad:#dc2626;--lim:#b45309;--warn:#fff5e6;--del:#fdecec;--add:#e7f6ec;--hit:#fff0c2}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1218;--card:#171b23;--soft:#1b2a40;--line:#262c38;--line2:#333a48;--ink:#e6e9f0;--ink2:#aab1c2;--ink3:#8b93a7;--link:#7bb5ff;--on:#0f1218;--ac:#34d399;--bad:#f87171;--lim:#fbbf24;--warn:#2d2718;--del:#3a1f24;--add:#15321f;--hit:#40361a}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#0f1218;--card:#171b23;--soft:#1b2a40;--line:#262c38;--line2:#333a48;--ink:#e6e9f0;--ink2:#aab1c2;--ink3:#8b93a7;--link:#7bb5ff;--on:#0f1218;--ac:#34d399;--bad:#f87171;--lim:#fbbf24;--warn:#2d2718;--del:#3a1f24;--add:#15321f;--hit:#40361a}
+:root{color-scheme:light;--bg:#f4f5f7;--card:#fff;--soft:#e2ebfe;--line:#dfe2e8;--line2:#c6cbd5;--ink:#191f2e;--ink2:#566073;--ink3:#566073;--fill:#2563eb;--link:#2c62bd;--ac:#15803d;--bad:#c43b4b;--lim:#a85d00;--warn:#fff5e6;--del:#fdecec;--add:#e7f6ec;--hit:#fff0c2;--delm:#f9c9cb;--addm:#b4e6c3;--hk:#6d28d9;--ht:#0b5f6d;--hs:#8a4000;--hn:#0a6331;--hp:#9c1b5e;--hf:#1d4fa8}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#12151b;--card:#1e222a;--soft:#223354;--line:#2f3541;--line2:#454d5c;--ink:#e8ecf3;--ink2:#a3adbf;--ink3:#a3adbf;--link:#7fb0ff;--ac:#5fd49c;--bad:#f7929d;--lim:#efb765;--warn:#2d2718;--del:#3a1f24;--add:#15321f;--hit:#40361a;--delm:#702d36;--addm:#1a4f2e;--hk:#c9adff;--ht:#78d8e5;--hs:#f5bb85;--hn:#96e0a6;--hp:#ffa5d0;--hf:#97c2ff}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#12151b;--card:#1e222a;--soft:#223354;--line:#2f3541;--line2:#454d5c;--ink:#e8ecf3;--ink2:#a3adbf;--ink3:#a3adbf;--link:#7fb0ff;--ac:#5fd49c;--bad:#f7929d;--lim:#efb765;--warn:#2d2718;--del:#3a1f24;--add:#15321f;--hit:#40361a;--delm:#702d36;--addm:#1a4f2e;--hk:#c9adff;--ht:#78d8e5;--hs:#f5bb85;--hn:#96e0a6;--hp:#ffa5d0;--hf:#97c2ff}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Inter,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
 main{max-width:1440px;margin:auto;padding:20px 16px 48px}
-h1{font-size:22px;line-height:1.3;margin:0}h2{font-size:17px;margin:0 0 8px}p{margin:8px 0}
+h1{font-size:23px;line-height:1.3;margin:0}h2{font-size:17px;margin:0 0 8px}p{margin:8px 0}
 .sub{color:var(--ink2);font-size:14px;margin:2px 0 0}
 .bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;margin:16px 0 14px}
 .bar label{font-size:13px;color:var(--ink2);display:grid;gap:4px}
-select,button,input{font:inherit;font-size:max(1em,15px);min-height:44px;padding:0 14px;border:1px solid var(--line2);border-radius:8px;background:var(--card);color:var(--ink)}
-button{cursor:pointer}button.go{background:var(--link);border-color:var(--link);color:var(--on);font-weight:600}button:disabled{opacity:.55;cursor:default}
+select,button,input{font:inherit;font-size:max(.9em,14.5px);min-height:38px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--card);color:var(--ink)}
+button{cursor:pointer}button.go{background:var(--fill);border-color:var(--fill);color:#fff;font-weight:600}button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:2px solid var(--link);outline-offset:1px}
 .end{margin-left:auto;display:flex;gap:8px}
-.steps{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:14px;color:var(--ink3);margin:0 0 14px;padding:0;list-style:none;font-variant-numeric:tabular-nums}
+.steps{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:13px;color:var(--ink3);margin:0 0 14px;padding:0;list-style:none;font-variant-numeric:tabular-nums}
 .steps li::before{content:"○ "}.steps .now{color:var(--link);font-weight:600}.steps .now::before{content:"● "}.steps .ok{color:var(--ink2)}.steps .ok::before{content:"✓ ";color:var(--ac)}
 .cols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:14px;align-items:start}
-section,.code{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 20px}
+section,.code{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:0 1px 2px #0000000d}
 section+section{margin-top:12px}section>:last-child{margin-bottom:0}
 .code{position:sticky;top:12px;padding:0;max-height:calc(100vh - 24px);display:flex;flex-direction:column;overflow:hidden}
-.tabs{display:flex;align-items:center;gap:4px;padding:8px 12px;border-bottom:1px solid var(--line)}
-.tabs button{border:0;background:none;color:var(--ink2);min-height:36px;padding:0 12px}.tabs [aria-selected=true]{background:var(--soft);color:var(--link);font-weight:600}
+.tabs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.tabs button{border-radius:8px;border:0;background:none;color:var(--ink2);min-height:36px;padding:0 12px}.tabs [aria-selected=true]{background:var(--soft);color:var(--link);font-weight:600}
 .tabs span{margin-left:auto;font-size:13px;color:var(--ink3)}
 .lines{overflow:auto;padding:8px 0;font:14px/1.6 "Cascadia Mono",Consolas,ui-monospace,"SF Mono",Menlo,monospace;tab-size:4}
-.lines div{display:flex;white-space:pre;width:max-content;min-width:100%}
-.lines i{flex:none;width:44px;padding-right:12px;text-align:right;color:var(--ink3);font-style:normal;user-select:none}
-.lines b{flex:none;width:16px;font-weight:600;color:var(--ink3)}
+.lines>div{width:max-content;min-width:100%}.lines>div>div{display:flex;white-space:pre}
+.lines i{flex:none;width:44px;padding-right:12px;text-align:right;color:var(--ink3);font-style:normal;user-select:none}.two i{width:36px;padding-right:8px}
+.lines b{flex:none;width:20px;text-align:center;font-weight:700;color:var(--ink3);user-select:none}.lines .x{padding-right:16px}
 .hit{background:var(--hit)}.hit i{color:var(--ink);font-weight:700}.del{background:var(--del)}.del b{color:var(--bad)}.add{background:var(--add)}.add b{color:var(--ac)}
+mark{background:none;color:inherit;border-radius:3px}.del mark{background:var(--delm)}.add mark{background:var(--addm)}mark .c{color:var(--ink)}
+.k{color:var(--hk)}.t{color:var(--ht)}.s{color:var(--hs)}.n{color:var(--hn)}.c{color:var(--ink2)}.p{color:var(--hp)}.f{color:var(--hf)}
+#sum{display:flex;gap:8px;margin:0 4px 0 auto;font-weight:600}#sum[hidden]{display:none}#sum span.no{color:var(--bad)}#sum span.yes{color:var(--ac)}#sum span{margin:0}
 .lead{font-size:20px;line-height:1.6;background:var(--soft);border-color:transparent}
 .io{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px;margin:4px 0 12px}
 .io div{border:1px solid var(--line);border-radius:10px;padding:8px 12px}.io span{font-size:13px;color:var(--ink2)}
@@ -54,7 +57,7 @@ body.in h1,.in .sub{display:none}body.in{background:none}.in main{padding:2px 2p
 <div class="bar"><label>题目<select id="prob"></select></label><label>学生<select id="who"></select></label><label>提交<select id="sub"></select></label>
 <button class="go" id="go">开始讲评</button><div class="end"><button id="big" aria-pressed="false">放大字号</button><button id="set">设置</button></div></div>
 <ol class="steps" id="steps" hidden></ol><p class="note" id="err" role="alert" hidden></p>
-<div class="cols"><div class="code"><div class="tabs" role="tablist"><button role="tab" id="t0" aria-selected="true">原代码</button><button role="tab" id="t1" aria-selected="false" disabled>改动</button><button role="tab" id="t2" aria-selected="false" disabled>改好的代码</button><span id="lang"></span></div><div class="lines" id="lines" tabindex="0"></div></div>
+<div class="cols"><div class="code"><div class="tabs" role="tablist"><button role="tab" id="t0" aria-selected="true">原代码</button><button role="tab" id="t1" aria-selected="false" disabled>改动</button><button role="tab" id="t2" aria-selected="false" disabled>改好的代码</button><span id="lang"></span><span id="sum" role="img" hidden></span><button id="copy" hidden>复制代码</button></div><div class="lines" id="lines" tabindex="0"></div></div>
 <div id="out"></div></div>
 <dialog id="dlg"><form method="dialog"><h2>Claude 调用方式</h2>
 <label><input type="radio" name="engine" value="cli">本机已登录的 Claude Code<small>使用本人的套餐额度，不另行计费。</small></label>
@@ -76,7 +79,7 @@ function inline(p,s){s.split(/(`[^`]+`|\*\*.+?\*\*)/).forEach(x=>{if(x[0]==='`'&
 const cells=l=>l.trim().replace(/^\||\|$/g,'').split(/(?<!\\)\|/).map(x=>x.trim().replace(/\\\|/g,'|'));
 function md(box,text){const a=text.split('\n');let i=0,list=null;
   while(i<a.length){const l=a[i];
-    if(/^\s*```/.test(l)){const b=[];i++;while(i<a.length&&!/^\s*```/.test(a[i]))b.push(a[i++]);i++;box.append(el('pre',b.join('\n')));list=null;continue}
+    if(/^\s*```/.test(l)){const b=[],g=l.trim().slice(3).trim();i++;while(i<a.length&&!/^\s*```/.test(a[i]))b.push(a[i++]);i++;box.append(block(b.join('\n'),g));list=null;continue}
     if(/^\s*\|/.test(l)){const t=el('table'),w=el('div',null,'scroll');let head=/^\s*\|[\s:|-]+$/.test(a[i+1]||'');
       while(i<a.length&&/^\s*\|/.test(a[i])){if(!/^\s*\|[\s:|-]+$/.test(a[i])){const r=el('tr');cells(a[i]).forEach(c=>r.append(inline(el(head?'th':'td'),c)));t.append(r);head=false}i++}
       w.append(t);box.append(w);list=null;continue}
@@ -86,19 +89,74 @@ function md(box,text){const a=text.split('\n');let i=0,list=null;
     i++}return box}
 const parts=t=>{const o={};t.split(/^## /m).slice(1).forEach(s=>{const n=s.indexOf('\n');o[(n<0?s:s.slice(0,n)).trim()]=n<0?'':s.slice(n+1).trim()});return o};
 const hits=t=>{const s=new Set(),m=t.match(/错误行[：:]\s*([\d\s,，、\-–~到至]+)/);if(m)m[1].split(/[,，、]/).forEach(x=>{const r=x.split(/[-–~到至]/).map(Number);if(r[0])for(let i=r[0];i<=(r[1]||r[0]);i++)s.add(i)});return s};
-function diff(a,b){const n=a.length,m=b.length,d=Array.from({length:n+1},()=>new Uint16Array(m+1));
+// ── 语法高亮：按语言切分成 [类别, 文字]，不联网；显示时只用 textContent ──
+const KEYS={
+  c:'alignas alignof asm auto break case catch class const const_cast consteval constexpr constinit continue co_await co_return co_yield decltype default delete do dynamic_cast else enum explicit export extern false final for friend goto if inline mutable namespace new noexcept nullptr operator override private protected public register reinterpret_cast requires return sizeof static static_assert static_cast struct switch template this thread_local throw true try typedef typeid typename union using virtual volatile while and or not xor NULL',
+  py:'False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda match nonlocal not or pass raise return try while with yield',
+  java:'abstract assert break case catch class const continue default do else enum extends false final finally for goto if implements import instanceof interface native new null package private protected public record return static strictfp super switch synchronized this throw throws transient true try var volatile while yield',
+  js:'async await break case catch class const continue debugger default delete do else export extends false finally for function if import in instanceof let new null of return static super switch this throw true try typeof undefined var void while with yield'};
+const TYPES={
+  c:'bool char char8_t char16_t char32_t double float int long short signed unsigned void wchar_t size_t ssize_t string wstring vector map set multimap multiset unordered_map unordered_set unordered_multimap unordered_multiset queue deque stack list forward_list priority_queue pair tuple array bitset stringstream istringstream ostringstream optional variant complex ll ull i64 u64 i128 __int128 __int128_t __uint128_t int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t intptr_t uintptr_t FILE',
+  py:'int float str bool list dict set tuple bytes bytearray complex frozenset object type',
+  java:'boolean byte char double float int long short void String Integer Long Double Character Boolean Object Math System Scanner BufferedReader PrintWriter StringBuilder List ArrayList LinkedList Map HashMap TreeMap Set HashSet TreeSet Queue Deque ArrayDeque PriorityQueue Arrays Collections BigInteger BigDecimal',
+  js:'Array Boolean Date Error JSON Map Math Number Object Promise RegExp Set String Symbol BigInt'};
+const LANG={cc:'c',cpp:'c',cxx:'c','c++':'c',h:'c',hpp:'c',c:'c',py:'py',python:'py',py3:'py',python3:'py',java:'java',js:'js',javascript:'js'};
+const NUM='(?:0[xX][\\da-fA-F\']+|0[bB][01\']+|(?:\\d[\\d\'_]*\\.?[\\d\'_]*|\\.\\d+)(?:[eE][+-]?\\d+)?)[uUlLfFjn]*',QUOTE='"(?:\\\\[^]|[^"\\\\\\n])*"?|\'(?:\\\\[^]|[^\'\\\\\\n])*\'?';
+const END='$(?![^])',CLIKE='(?<c>//(?:\\\\\\n|[^\\n])*|/\\*[^]*?(?:\\*/|'+END+'))';
+const RULE={
+  c:CLIKE+'|(?<p>(?<=^[ \\t]*)#[ \\t]*(?:include[ \\t]*(?:<[^>\\n]*>|"[^"\\n]*")?|\\w*))|(?<s>(?:u8|[uUL])?R"(?<d>[^\\s()\\\\]{0,16})\\([^]*?(?:\\)\\k<d>"|'+END+')|(?:u8|[uUL])?(?:'+QUOTE+'))',
+  java:CLIKE+'|(?<p>@\\w+)|(?<s>"""[^]*?(?:"""|'+END+')|'+QUOTE+')',
+  js:CLIKE+'|(?<s>`(?:\\\\[^]|[^`\\\\])*`?|'+QUOTE+')',
+  py:'(?<c>#[^\\n]*)|(?<p>(?<=^[ \\t]*)@[\\w.]+)|(?<s>(?:[rRbBfFuU]{1,2})?(?:"""(?:\\\\[^]|[^\\\\])*?(?:"""|'+END+')|\'\'\'(?:\\\\[^]|[^\\\\])*?(?:\'\'\'|'+END+')|'+QUOTE+'))'};
+for(const k in RULE)RULE[k]=new RegExp(RULE[k]+'|(?<n>(?<![\\w.])'+NUM+')|(?<w>[\\p{L}_$][\\p{L}\\p{N}_$]*)','gmu');
+for(const o of[KEYS,TYPES])for(const k in o)o[k]=new Set(o[k].split(' '));
+// -> 每行一组 [类别, 文字]；不认识的语言原样返回
+function paint(text,lang){const k=LANG[(lang||'').toLowerCase()],rows=[[]];
+  const put=(c,s)=>s.split('\n').forEach((x,i)=>{if(i)rows.push([]);if(x)rows[rows.length-1].push([c,x])});
+  if(!k){put('',text);return rows}
+  let at=0;for(const m of text.matchAll(RULE[k])){const g=m.groups,s=m[0];let c=['c','p','s','n'].find(x=>g[x]!=null)||'';
+    if(!c)c=KEYS[k].has(s)?'k':TYPES[k].has(s)?'t':/^\s*\(/.test(text.slice(m.index+s.length,m.index+s.length+9))?'f':'';
+    if(!c)continue;put('',text.slice(at,m.index));put(c,s);at=m.index+s.length}
+  put('',text.slice(at));return rows}
+// ── 增删对比 ──
+function lcs(a,b){const n=a.length,m=b.length,d=Array.from({length:n+1},()=>new Uint16Array(m+1));
   for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)d[i][j]=a[i]===b[j]?d[i+1][j+1]+1:Math.max(d[i+1][j],d[i][j+1]);
   const o=[];let i=0,j=0;
-  while(i<n||j<m){
-    if(i<n&&j<m&&a[i]===b[j]){o.push([' ',i+1,a[i]]);i++;j++}
-    else if(i<n&&(j===m||d[i+1][j]>=d[i][j+1])){o.push(['-',i+1,a[i]]);i++}
-    else{o.push(['+','',b[j]]);j++}}
+  while(i<n||j<m){if(i<n&&j<m&&a[i]===b[j])o.push([' ',i++,j++]);else if(i<n&&(j===m||d[i+1][j]>=d[i][j+1]))o.push(['-',i++,-1]);else o.push(['+',-1,j++])}
   return o}
-function code(){const box=$('lines');box.replaceChildren();if(!R)return;const src=R.code.replace(/\n$/,'').split('\n'),fix=(R.fixed||'').replace(/\n$/,'').split('\n'),h=hits(parts(R.text||'')['错在哪里']||'');
-  const add=(n,s,t,c)=>{const d=el('div',null,c);d.append(el('i',n),el('b',s),t);box.append(d)};
-  if(tab===1&&R.fixed)diff(src,fix).forEach(([s,n,t])=>add(n,s,t,s==='-'?'del':s==='+'?'add':''));
-  else(tab===2&&R.fixed?fix:src).forEach((t,i)=>add(i+1,'',t,tab===0&&h.has(i+1)?'hit':''));
+// 一行里改动的位置 -> [相似程度, 旧行的区间, 新行的区间]
+function within(a,b){const cut=s=>s.match(/[\p{L}\p{N}_]+|\s+|[^]/gu)||[],x=cut(a),y=cut(b),r=[[],[]],at=[0,0];let same=0;
+  for(const[s,i,j]of lcs(x,y)){const w=s==='+'?y[j]:x[i];
+    if(s===' '){same+=w.trim().length;at[0]+=w.length;at[1]+=w.length;continue}
+    const k=s==='-'?0:1,z=r[k][r[k].length-1];if(z&&z[1]===at[k])z[1]+=w.length;else r[k].push([at[k],at[k]+w.length]);at[k]+=w.length}
+  return[2*same/Math.max(1,a.replace(/\s/g,'').length+b.replace(/\s/g,'').length),...r]}
+// -> [标记, 旧行号, 新行号, 行内改动的区间]，行号从 0 起，没有时为 -1
+function diff(a,b){const o=lcs(a,b).map(x=>[...x,[]]);
+  for(let i=0;i<o.length;i++){if(o[i][0]===' ')continue;let e=i;while(e<o.length&&o[e][0]!==' ')e++;
+    const part=o.slice(i,e),del=part.filter(x=>x[0]==='-'),add=part.filter(x=>x[0]==='+');let from=0;
+    for(const d of del)for(let k=from;k<add.length;k++){const[s,x,y]=within(a[d[1]],b[add[k][2]]);if(s>=.5){d[3]=x;add[k][3]=y;from=k+1;break}}
+    o.splice(i,e-i,...del,...add);i=e-1}
+  return o}
+// ── 高亮和对比结束 ──
+// 把一行的各段放进 box，marks 里的区间另外标出
+function spans(box,row,marks=[]){let at=0;for(const[c,s]of row){let i=0;while(i<s.length){const p=at+i,m=marks.find(x=>x[1]>p),on=m&&m[0]<=p,end=Math.min(s.length,m?(on?m[1]:m[0])-at:s.length),t=s.slice(i,end);
+    box.append(on?(c?(()=>{const q=el('mark');q.append(el('span',t,c));return q})():el('mark',t)):c?el('span',t,c):t);i=end}at+=s.length}return box}
+function block(text,lang){const p=el('pre');if(lang==='diff'){text.split('\n').forEach(l=>p.append(el('div',l||' ',l[0]==='-'?'del':l[0]==='+'?'add':'')));return p}
+  paint(text,lang).forEach((r,i)=>{if(i)p.append('\n');spans(p,r)});return p}
+const lines=s=>(s||'').replace(/\r\n?/g,'\n').replace(/\n$/,'');
+let drawn='';
+function code(){const box=$('lines');if(!R){drawn='';box.replaceChildren();$('copy').hidden=true;return}
+  const h=hits(parts(R.text||'')['错在哪里']||''),ext=($('sub').value.match(/\.(\w+)$/)||[,'cpp'])[1],key=JSON.stringify([tab,busy,ext,R.code,R.fixed,tab?0:[...h]]);if(key===drawn)return;drawn=key;
+  const src=lines(R.code),fix=lines(R.fixed),all=el('div'),a=paint(src,ext);
+  const add=(no,s,row,c,m)=>{const d=el('div',null,c);no.forEach(n=>d.append(el('i',n)));if(s!=null)d.append(el('b',s));const t=el('span',null,'x');spans(t,row,m);d.append(t);all.append(d)};
+  let n=0,k=0;
+  if(tab===1&&R.fixed){const b=paint(fix,ext);diff(src.split('\n'),fix.split('\n')).forEach(([s,i,j,m])=>{if(s==='-')n++;if(s==='+')k++;add([i<0?'':i+1,j<0?'':j+1],s,s==='+'?b[j]:a[i],s==='-'?'del':s==='+'?'add':'',m)})}
+  else(tab===2&&R.fixed?paint(fix,ext):a).forEach((r,i)=>add([i+1],null,r,tab===0&&h.has(i+1)?'hit':''));
+  box.replaceChildren(all);box.classList.toggle('two',tab===1);
+  $('sum').hidden=tab!==1;$('lang').hidden=tab===1;$('sum').replaceChildren(el('span','−'+n,'no'),el('span','+'+k,'yes'));$('sum').setAttribute('aria-label',`删除 ${n} 行，新增 ${k} 行`);
+  $('copy').hidden=false;$('copy').textContent=COPY();
   [0,1,2].forEach(i=>{$('t'+i).setAttribute('aria-selected',i===tab);if(i)$('t'+i).disabled=!R.fixed||busy})}
+const COPY=()=>tab===1?'复制改好的代码':'复制代码';
 const TITLES=['一句话','你的思路','错在哪里','反例','怎么改','记住一点'];
 function card(t,cls){const s=el('section',null,cls);if(t)s.append(el('h2',t));return s}
 function draw(){const out=$('out');out.replaceChildren();if(!R)return;
@@ -138,7 +196,9 @@ async function go(){if(busy)return;const name=$('sub').value;busy=true;took={};c
   catch(e){fail(e.message)}
   clearInterval(tick);busy=false;for(const i of['go','prob','who','sub'])$(i).disabled=false;const x=L.items.find(i=>i.name===name);if(x&&R.seconds)x.done=true;subs(true);$('go').textContent='重新讲评';show()}
 $('prob').onchange=()=>{picks();open_()};$('who').onchange=()=>{subs();open_()};$('sub').onchange=open_;$('go').onclick=go;
-[0,1,2].forEach(i=>$('t'+i).onclick=()=>{tab=i;code()});
+[0,1,2].forEach(i=>$('t'+i).onclick=()=>{tab=i;code();const b=$('lines'),x=b.querySelector(i===1?'.del,.add':'.hit');b.scrollTop=i<2&&x?Math.max(0,x.offsetTop-b.offsetTop-b.clientHeight/3):0});
+$('copy').onclick=async()=>{const b=$('copy'),t=tab&&R.fixed?R.fixed:R.code;let ok=true;try{await navigator.clipboard.writeText(t)}catch{const a=el('textarea',t);document.body.append(a);a.select();ok=document.execCommand('copy');a.remove()}
+  b.textContent=ok?'已复制':'无法复制，请手动选择';setTimeout(()=>b.textContent=COPY(),1500)};
 $('big').onclick=()=>$('big').setAttribute('aria-pressed',document.body.classList.toggle('big'));
 const keybox=()=>$('keybox').hidden=document.querySelector('[name=engine]:checked')?.value!=='api';
 document.querySelectorAll('[name=engine]').forEach(x=>x.onchange=keybox);
