@@ -82,6 +82,7 @@ def chosen(root, name):
     for trace, folder in classroom.traces(root):
         if folder.name == name:
             owner, known = classroom.register(root).owner, classroom.accounts(folder)
+            trace = classroom.read(folder / "trace.json", trace)        # traces 里没有每次提交
             return trace, folder, {str(s["uid"]): owner[known.get(str(s["uid"]), (folder.name, str(s["uid"])))] for s in trace["students"]}
     raise usage(f"没有比赛 {name}")
 
@@ -149,8 +150,8 @@ def tracking(root, q, page):
         people = [x for x in people if x in now]
     if q["student"] and q["student"] not in data["people"]:
         raise usage(f"这些比赛里没有学生 {q['student']}")
-    who = q["student"]
-    return {"students": [{"id": x, **stats.track(found, x)} for x in ([who] if who else people)],
+    who, known = q["student"], stats.boards(found)
+    return {"students": [{"id": x, **stats.track(found, x, known)} for x in ([who] if who else people)],
             "topics": stats.by_topic(found, who), "weak": stats.weak(found, who)}
 
 

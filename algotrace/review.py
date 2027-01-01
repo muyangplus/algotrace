@@ -116,6 +116,7 @@ def statement_of(folder, label):
 
 def prepare(folder, label, say=lambda s: None, model="opus", ask=ask):
     """-> {"unique", "brute", "gen", "usage"}，结果存在 prep/<题号>.json。"""
+    from .connect import dump
     statement = statement_of(folder, label)
     std, _ = given(folder, label)
     key = hashlib.sha256((statement + "\0" + std).encode()).hexdigest()
@@ -134,10 +135,9 @@ def prepare(folder, label, say=lambda s: None, model="opus", ask=ask):
         brute, gen = tag(text, "brute"), tag(text, "gen")
         error = check_prepared(brute, gen, std, statement, bin_)
         if not error:
-            made = {"key": key, "unique": "yes" in tag(text, "unique").lower(), "brute": brute, "gen": gen, "usd": usd}
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(made, ensure_ascii=False, indent=1), "utf-8")
-            return made
+            result = {"key": key, "unique": "yes" in tag(text, "unique").lower(), "brute": brute, "gen": gen, "usd": usd}
+            dump(path, result)
+            return result
         problem = f"\n你上次写的程序没有通过核对：{error}\n上次的暴力解法：\n{brute}\n上次的生成器：\n{gen}\n请改正后按同样格式重新输出全部标签。"
     raise ReviewError("备题失败：" + error)
 
@@ -175,21 +175,30 @@ def hand_size(text):
     return len(words) + 3 * sum(len(w.lstrip("-")) > 3 for w in words), len(text)
 
 
-def fuzz(exe, prep, bin_, seconds, mb, budget=6.0, each=240):
+def made(prep, bin_, arg, cache):
+    """一组随机小数据和它的正确输出；程序出错时是 None。cache 在一次讲评里共用，改好的代码用同样的数据再测，不用重新生成。"""
+    if arg not in cache:
+        b, g = compile_cpp(prep["brute"], bin_)[0], compile_cpp(prep["gen"], bin_)[0]
+        d = run([g, *arg], "", 5, 1024)
+        r = run([b], d.out, 3, 1024) if d.status == "OK" else None
+        cache[arg] = (d.out, r.out) if r and r.status == "OK" else None
+    return cache[arg]
+
+
+def fuzz(exe, prep, bin_, seconds, mb, budget=6.0, each=240, cache=None):
     """和暴力解法对拍。-> {"tests", "bad", "case": 最小反例或 None}"""
-    b, g = compile_cpp(prep["brute"], bin_)[0], compile_cpp(prep["gen"], bin_)[0]
+    cache = {} if cache is None else cache
     end = time.monotonic() + budget
     tests, found = 0, []
 
     def one(arg):
         if time.monotonic() > end:
             return None
-        d = run([g, *arg], "", 5, 1024)
-        r = run([b], d.out, 3, 1024)
-        if d.status != "OK" or r.status != "OK":
+        pair = made(prep, bin_, arg, cache)
+        if not pair:
             return None
-        mine = run([exe], d.out, max(1.0, seconds), mb)
-        return mine.status == "OK" and same(mine.out, r.out), d.out, mine, r.out
+        mine = run([exe], pair[0], max(1.0, seconds), mb)
+        return mine.status == "OK" and same(mine.out, pair[1]), pair[0], mine, pair[1]
 
     with ThreadPoolExecutor(THREADS) as pool:
         for size in (1, 2, 3):
@@ -207,14 +216,24 @@ def fuzz(exe, prep, bin_, seconds, mb, budget=6.0, each=240):
     return {"tests": tests, "bad": len(found), "case": case}
 
 
-def slowest(exe, prep, bin_, seconds, mb):
+def warm(prep, bin_, cache, budget=6.0, each=240):
+    """等 Claude 讲解的时候，先把验证要用的小数据准备好，改法一写完就能测。"""
+    end = time.monotonic() + budget
+    with ThreadPoolExecutor(THREADS) as pool:
+        for size in (1, 2, 3):
+            list(pool.map(lambda arg: time.monotonic() < end and made(prep, bin_, arg, cache), [(seed, size) for seed in range(100, 100 + each)]))
+
+
+def slowest(exe, prep, bin_, seconds, mb, cache=None):
     """最大规模的数据跑两组，返回 (状态, 最长毫秒)；生成不了返回 None。"""
-    g = compile_cpp(prep["gen"], bin_)[0]
+    cache = {} if cache is None else cache
     worst = None
-    for seed in (1, 2):
-        d = run([g, seed, 9], "", 20, 2048)
-        if d.status == "OK" and d.out.strip():
-            r = run([exe], d.out, seconds, mb)
+    for arg in ((1, 9), (2, 9)):
+        if arg not in cache:
+            d = run([compile_cpp(prep["gen"], bin_)[0], *arg], "", 20, 2048)
+            cache[arg] = d.out if d.status == "OK" and d.out.strip() else None
+        if cache[arg]:
+            r = run([exe], cache[arg], seconds, mb)
             if not worst or (r.status != "OK", r.ms) > (worst[0] != "OK", worst[1]):
                 worst = (r.status, r.ms)
     return worst
@@ -230,8 +249,8 @@ def on_data(exe, data, seconds, mb):
         return [x for x in pool.map(one, data) if x[1] != "通过"]
 
 
-def examine(code, statement, prep, data, bin_):
-    """在本机检查一份代码。"""
+def examine(code, statement, prep, data, bin_, cache=None):
+    """在本机检查一份代码。cache 见 made。"""
     seconds, mb = limits(statement)
     exe, error = build(code, bin_, "代码")
     if not exe:
@@ -244,10 +263,10 @@ def examine(code, statement, prep, data, bin_):
         if not ok and prep["unique"] and not out["case"]:
             out["case"] = {"input": i, "status": r.status, "yours": r.out[:2000], "right": o}
     if prep["unique"]:
-        got = fuzz(exe, prep, bin_, seconds, mb)
+        got = fuzz(exe, prep, bin_, seconds, mb, cache=cache)
         got["case"] = got["case"] or out["case"]
         out.update(got)
-    out["big"] = slowest(exe, prep, bin_, seconds, mb)
+    out["big"] = slowest(exe, prep, bin_, seconds, mb, cache)
     if data and prep["unique"]:
         out["data"] = {"count": len(data), "failed": on_data(exe, data, seconds, mb)}
     return out
@@ -345,6 +364,7 @@ def review(folder, name, on=lambda kind, value: None, model="opus", effort="medi
 
 
 def _review(folder, name, on, model, effort, ask, pool):
+    from .connect import dump
     begin = time.monotonic()
     took = {}
 
@@ -365,10 +385,13 @@ def _review(folder, name, on, model, effort, ask, pool):
     std, data = given(folder, label)
     bin_ = folder / "prep" / "bin"
     on("step", "正在运行代码，找最小的反例")
-    before = examine(code, statement, prep, data, bin_)
+    cache = {}
+    before = examine(code, statement, prep, data, bin_, cache)
     lap("找到反例")
     on("facts", before)
     on("step", "正在讲解")
+    if prep["unique"] and not before["error"]:
+        pool.submit(warm, prep, bin_, cache)
     numbered = "\n".join(f"{i:3}| {line}" for i, line in enumerate(code.rstrip("\n").split("\n"), 1))
     prompt = REVIEW_ASK.format(statement=statement, code=numbered, facts=facts(before, prep["unique"]),
                                std=f"<reference>教师给的标程，只用来判断对错，不要照抄：\n{std}\n</reference>\n" if std else "")
@@ -383,7 +406,7 @@ def _review(folder, name, on, model, effort, ask, pool):
         if not early and "## 怎么改" in "".join(seen[-40:]):
             # 代码已经写完，不等后面的讲解，先开始验证
             fix = fixed_code("".join(seen))
-            early.append((fix, pool.submit(examine, fix, statement, prep, data, bin_)))
+            early.append((fix, pool.submit(examine, fix, statement, prep, data, bin_, cache)))
         on("text", part)
 
     text, usage = ask(REVIEW, prompt, text_in, model=model, effort=effort)
@@ -398,7 +421,7 @@ def _review(folder, name, on, model, effort, ask, pool):
         if early and early[0][0] == fix:
             after = early[0][1].result()
         else:
-            after = examine(fix, statement, prep, data, bin_)
+            after = examine(fix, statement, prep, data, bin_, cache)
         if passed(after, before) or attempt or after["error"].startswith("代码里有不在本机"):
             break
         on("step", "改法没有通过验证，正在重改")
@@ -413,9 +436,8 @@ def _review(folder, name, on, model, effort, ask, pool):
               "ok": bool(after and passed(after, before)), "unique": prep["unique"], "std": bool(std),
               "seconds": took, "usd": usd, "model": model, "effort": effort}
     out = folder / "review"
-    out.mkdir(exist_ok=True)
-    (out / f"{path.stem}.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), "utf-8")
-    (out / f"{path.stem}.md").write_text(markdown(result), "utf-8")
+    dump(out / f"{path.stem}.json", result)
+    dump(out / f"{path.stem}.md", markdown(result))
     on("done", result)
     return result
 

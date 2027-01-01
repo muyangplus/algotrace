@@ -57,7 +57,8 @@ def report(data, who=None, name=lambda x: x, group=None):
                   for r in t["contests"]]
     else:
         lines.append(f"{len(contests)} 场比赛，{len(data['people'])} 名学生")
-        rows = [(x, stats.track(contests, x)) for x in data["people"]]
+        known = stats.boards(contests)
+        rows = [(x, stats.track(contests, x, known)) for x in data["people"]]
         rows.sort(key=lambda r: (r[1]["change"] is None, r[1]["change"] or 0))
         lines += [f"  {name(x)}：{len(t['contests'])} 场，" + ("场次不够" if t["change"] is None else points(t["change"]) + TREND[t["trend"]])
                   for x, t in rows]

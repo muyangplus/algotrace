@@ -117,6 +117,13 @@ class Hoj(unittest.TestCase):
             self.assertEqual((d["checked"], d["mismatches"], len(d["warnings"])), (2, [], 1))
             self.assertEqual(d["students"][0]["problems"]["1"]["submissions"][1]["status"], "CE")
 
+    def test_removed_problem(self):
+        data = self.data()
+        data["submissions"].append({**data["submissions"][0], "submitId": 9, "displayId": "Z"})
+        data["rank"][0]["submissionInfo"]["Z"] = 5
+        subs, board, cells, notes = hoj.read(data)
+        self.assertEqual((len(build(subs, board, False, cells)["mismatches"]), notes[0]), (0, "1 份提交的题目已不在比赛中，没有计入。"))
+
     def test_running_and_mismatch(self):
         data = self.data()
         data["rank"][1]["submissionInfo"]["A"] = 99

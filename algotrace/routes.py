@@ -103,7 +103,8 @@ def roster_routes(web):
 
 def track_routes(web):
     def rows(contests, people):
-        return [{"id": x, **stats.track(contests, x), "total": stats.total(contests, x)} for x in people]
+        known = stats.boards(contests)
+        return [{"id": x, **stats.track(contests, x, known), "total": stats.total(contests, x)} for x in people]
 
     @web.route("GET", "/api/track")
     def track(query):
@@ -144,7 +145,7 @@ def track_routes(web):
             raise ClassroomError("选中的比赛没有考过这个知识点，或者还没有确认")
         index = {c["id"]: c for c in contests}
         cells = {x: [index[p["contest"]]["scores"].get(x, {}).get(p["label"], False) for p in entry["problems"]] for x in people}
-        each = {x: next((t["rate"] for t in stats.by_topic(contests, x) if t["topic"] == name), None) for x in people}
+        each = {x: plans.topic_rate(contests, name, [x]) for x in people}
         return {**entry, "group": classroom.GROUP[name], "titles": {c["id"]: c["title"] for c in contests},
                 "detail": next((w for w in stats.weak(contests) if w["topic"] == name), None),
                 # 没参加是 false，参加了没有提交是 null

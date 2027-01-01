@@ -191,6 +191,25 @@ class Service(Server):
         self.assertEqual(self.call("POST", "/api/roster/plan", [1])[0], 400)
         with self.assertRaises(ValueError):
             self.web.route("GET", "/api/roster")(None)
+        self.assertEqual(self.call("POST", "/api/roster/plan", {}, **{"Content-Length": "x"})[0], 413)
+
+    def test_errors_and_waiting(self):
+        # 没料到的错误也要回答；要等别的程序的接口不拖住其他页面
+        begun, end = threading.Event(), threading.Event()
+        self.addCleanup(end.set)
+        self.web.route("GET", "/api/broken")(lambda q: 1 / 0)
+        self.web.route("GET", "/api/slow", lock=False)(lambda q: begun.set() or end.wait(10))
+        with contextlib.redirect_stderr(io.StringIO()):
+            status, value = self.call("GET", "/api/broken")
+        self.assertEqual((status, "ZeroDivisionError" in value["error"]), (500, True))
+        t = threading.Thread(target=self.call, args=("GET", "/api/slow"))
+        t.start()
+        self.assertTrue(begun.wait(5))
+        self.assertEqual(self.call("GET", "/api/roster")[0], 200)
+        end.set()
+        t.join()
+        (self.root / "roster.json").write_text("{", "utf-8")
+        self.assertIn("内容坏了", self.call("GET", "/api/roster")[1]["error"])
 
     def test_flow(self):
         g = self.call("POST", "/api/roster/group", {"name": "基础课", "kind": "teach"})[1]["group"]["id"]

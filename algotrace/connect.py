@@ -24,10 +24,15 @@ CONTEST = ("title", "type", "oiRankScoreType", "startTime", "endTime")
 
 
 def dump(path, value):
-    """写完再换名，中途退出不会留下半个文件。"""
+    """写完再换名，中途退出不会留下半个文件。Windows 上别的程序正在读这个文件时换不了，等一下再试。"""
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(path.name + ".part")
     part.write_text(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=1), "utf-8")
+    for wait in (.05, .1, .2, .4, .8):
+        try:
+            return os.replace(part, path)
+        except PermissionError:
+            time.sleep(wait)
     os.replace(part, path)
 
 

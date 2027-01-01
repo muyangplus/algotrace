@@ -78,6 +78,10 @@ def main():
             sys.exit("[错误] Hydro 还需要榜单 JSON。")
     except ExportError as e:
         sys.exit(f"[错误] {e}")
+    except OSError as e:
+        sys.exit(f"[错误] 读不了 {e.filename}：{e.strerror}")
+    except ValueError:
+        sys.exit("[错误] 榜单或比赛数据不是 JSON。没有权限或登录失效时，站点返回的是网页，请核对下载到的内容。")
     if unknown:
         data["warnings"].append(f"{len(unknown)} 个文件名不认识，已跳过。")
     Path(args.out).write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")

@@ -42,11 +42,14 @@ def read(data, now=None):
     # ACM 榜单的格式不同，还没有接核对
     ranked = {r["uid"] for r in data["rank"]}
     cells = {(r["uid"], problems[d]): (None, score) for r in data["rank"] if rule != "acm"
-             for d, score in (r.get("submissionInfo") or {}).items()}
-    subs, hidden = [], set()
+             for d, score in (r.get("submissionInfo") or {}).items() if d in problems}
+    subs, hidden, gone = [], set(), 0
     for s in data["submissions"]:
         if s["uid"] not in ranked:
             hidden.add(s["uid"])
+            continue
+        if s["displayId"] not in problems:
+            gone += 1
             continue
         status, score = STATUS.get(s["status"], 0), s.get("score")
         if score is None and status == COMPILE_ERROR:
@@ -57,6 +60,8 @@ def read(data, now=None):
             suffix=s.get("language") or "", entry=""))
     subs.sort(key=lambda s: (s.time, int(s.rid)))
     notes = []
+    if gone:
+        notes.append(f"{gone} 份提交的题目已不在比赛中，没有计入。")
     if hidden:
         notes.append(f"{len(hidden)} 个账号有提交但不在榜单上（比赛创建者或管理员），没有画出。")
     if moment(contest["endTime"]) > (time.time() if now is None else now):

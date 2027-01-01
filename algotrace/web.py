@@ -8,11 +8,13 @@
 学生姓名只在 names=1 时返回，只在本机显示。
 """
 import argparse
+import contextlib
 import os
 import secrets
 import signal
 import sys
 import threading
+import traceback
 import webbrowser
 from datetime import date
 from http.server import ThreadingHTTPServer
@@ -34,18 +36,21 @@ class Web:
         self.root, self.today = Path(root), today
         self.token = secrets.token_urlsafe(24)
         self.lock = threading.Lock()        # 读文件、改、写回要连着做完
-        self.routes = {}
+        self.routes, self.free = {}, set()
         self.way = Way()
         self.port = None
         self.desk = problems.Desk(self.root, lambda: f"http://127.0.0.1:{self.port}")
         routes.register(self)
         problems.routes(self)
 
-    def route(self, method, path):
+    def route(self, method, path, lock=True):
+        """登记一个接口。lock=False 的不占用 web.lock，用在要等别的程序的接口上，免得其他页面跟着等；它读写数据文件时自己加锁。"""
         def add(f):
             if (method, path) in self.routes:
                 raise ValueError(f"{method} {path} 已经有了")
             self.routes[method, path] = f
+            if not lock:
+                self.free.add((method, path))
             return f
         return add
 
@@ -68,14 +73,18 @@ class Web:
                       "frame-src 'self' http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
             def answer(self, method, value):
-                f = web.routes.get((method, urlsplit(self.path).path))
+                key = method, urlsplit(self.path).path
+                f = web.routes.get(key)
                 if not f:
                     return self.send("没有这个接口", "text/plain", 404)
                 try:
-                    with web.lock:
+                    with contextlib.nullcontext() if key in web.free else web.lock:
                         result = f(value)
                 except ClassroomError as e:
                     return self.send({"error": str(e)}, status=400)
+                except Exception as e:      # 没料到的错也要回答，否则页面会以为算迹关掉了
+                    traceback.print_exc()
+                    return self.send({"error": f"程序出错：{type(e).__name__} {e}"}, status=500)
                 self.send(result)
 
             def review(self):

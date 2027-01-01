@@ -296,7 +296,13 @@ def cell_trace(cell, versions, full):
 def sync(client, cid, folder, page, root, say=print):
     """取回一场考试，写进 folder。学生一律用编号；姓名对照只写在 private/ 里。"""
     info, table = client.contest(cid), client.scores(cid)
-    private, rows = folder / "private", table["rows"]
+    private, rows, got = folder / "private", table["rows"], {}
+    # 先取完再编号：取的时候教师可能正在网页里合并学生，编号要用最新的
+    for n, r in enumerate(rows, 1):
+        if any(x.get("submitted") for x in r["cells"]):
+            got[r["player_id"]] = client.versions(cid, r["player_id"])
+        if n % 20 == 0:
+            say(f"已读取 {n}/{len(rows)} 名学生")
     people = load(private / "names.json")
     add, every = numbering(people, root, classroom.site(folder))
     account, clash = keys(root, folder, rows)
@@ -309,7 +315,7 @@ def sync(client, cid, folder, page, root, say=print):
     pids = {c: i + 1 for i, c in enumerate(columns)}
     students, mismatches, subs, wanted, names = [], [], [], [], set()
     checked = waiting = stray = 0
-    for n, r in enumerate(rows, 1):
+    for r in rows:
         cells = {x["problem"]: x for x in r["cells"]}
         # 没交代码也没有成绩的，当作没有参加
         if not any(x.get("submitted") or x.get("score") is not None for x in cells.values()):
@@ -318,7 +324,7 @@ def sync(client, cid, folder, page, root, say=print):
         person.update(username=r["player_no"], realname=r.get("player_name"))
         names.update((r["player_no"], r.get("player_name")))
         who, by = person["id"], {}
-        versions = client.versions(cid, r["player_id"]) if any(x.get("submitted") for x in cells.values()) else []
+        versions = got.get(r["player_id"], [])
         stray += sum(v.get("problem") not in pids for v in versions)
         for c in columns:
             mine, cell = [v for v in versions if v.get("problem") == c], cells.get(c) or {}
@@ -339,8 +345,6 @@ def sync(client, cid, folder, page, root, say=print):
                     wanted.append((v, sub, f"{who}-{classroom.safe(c)}-{k}.{EXTENSION.get(s['lang'], 'txt')}"))
         students.append({"uid": who, "name": None, "problems": by,
                          "total": number(round(sum(p["score"] or 0 for p in by.values()), 4))})
-        if n % 20 == 0:
-            say(f"已读取 {n}/{len(rows)} 名学生")
     if not students:
         raise ClassroomError("这个场次还没有成绩，也没有收到代码。")
     dump(private / "names.json", people)

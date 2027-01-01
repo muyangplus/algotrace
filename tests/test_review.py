@@ -164,6 +164,13 @@ class Flow(unittest.TestCase):
         self.assertLess(seen.index("facts"), seen.index("text"))
         text = (self.folder / "review/S1-B-1.md").read_text("utf-8")
         self.assertIn("-        if(s > k){\n+        while(s > k){", text)
+        # 改好的代码用同样的数据再测，正确答案不重新算
+        prep, cache = R.prepare(self.folder, "B", ask=None), {}
+        a = R.examine(FIXED, STATEMENT, prep, [], self.folder / "prep/bin", cache)
+        with mock.patch.object(R, "run", wraps=R.run) as runs:
+            b = R.examine(FIXED, STATEMENT, prep, [], self.folder / "prep/bin", cache)
+        self.assertEqual((a["tests"], a["bad"]), (b["tests"], b["bad"]))
+        self.assertLessEqual(runs.call_count, b["tests"] + 3)
         # 第二次不再备题
         ask = Fake(answer(FIXED))
         R.review(self.folder, "S1-B-1.cpp", ask=ask)
