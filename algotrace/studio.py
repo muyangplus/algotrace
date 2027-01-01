@@ -1,4 +1,4 @@
-"""python -m algotrace review <比赛数据文件夹>：在浏览器里点评代码。
+"""python -m algotrace review <比赛数据文件夹>：在浏览器里讲评代码。
 
 只在本机 127.0.0.1 上开网页，别的电脑打不开。只读取 code/、problems/、contest.json，从不读取 private/。
 """
@@ -127,7 +127,7 @@ class Studio:
 
             def stream(self, name):
                 if not studio.lock.acquire(blocking=False):
-                    return self.send("正在点评另一份代码，请等它完成", "text/plain", 409)
+                    return self.send("正在讲评另一份代码，请等它完成", "text/plain", 409)
                 try:
                     self.send_response(200)
                     self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
@@ -142,7 +142,7 @@ class Studio:
                         except OSError:
                             pass        # 页面关了也继续做完，结果会存下来
 
-                    print(f"点评 {name}", flush=True)
+                    print(f"讲评 {name}", flush=True)
                     try:
                         r = review(studio.folder, name, on, studio.model, studio.effort, studio.ask())
                         print("  " + "，".join(f"{k} {v} 秒" for k, v in r["seconds"].items()), flush=True)
@@ -155,13 +155,13 @@ class Studio:
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(prog="algotrace review", description="在浏览器里点评一场比赛的代码")
+    ap = argparse.ArgumentParser(prog="algotrace review", description="在浏览器里讲评一场比赛的代码")
     ap.add_argument("folder", help="connect 取得的比赛文件夹，例如 data/oj.example.com-1001")
     ap.add_argument("--engine", choices=("cli", "api"), default="cli", help="cli 用本机已登录的 Claude Code（默认），api 用 API 密钥")
     ap.add_argument("--model", default="opus")
     ap.add_argument("--effort", choices=("low", "medium", "high"), default="medium", help="想得多深，越深越慢")
     ap.add_argument("--port", type=int, default=0)
-    ap.add_argument("--only", metavar="文件名", help="不开网页，只点评 code/ 里的这一份")
+    ap.add_argument("--only", metavar="文件名", help="不开网页，只讲评 code/ 里的这一份")
     ap.add_argument("--prepare", action="store_true", help="不开网页，只给全部题目备题，课前运行可以省下等待")
     args = ap.parse_args(argv)
     folder = Path(args.folder)
@@ -187,7 +187,7 @@ def main(argv):
     server = ThreadingHTTPServer(("127.0.0.1", args.port), studio.handler())
     server.daemon_threads = True
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"点评页面：{url}\n关掉这个窗口就结束。", flush=True)
+    print(f"讲评页面：{url}\n关掉这个窗口就结束。", flush=True)
     webbrowser.open(url)
     try:
         server.serve_forever()

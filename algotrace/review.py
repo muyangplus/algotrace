@@ -1,8 +1,8 @@
-"""点评一份学生代码：先在本机找反例，再让 Claude 讲思路、错误和改法，最后在本机验证改法。
+"""讲评一份学生代码：先在本机找反例，再让 Claude 讲思路、错误和改法，最后在本机验证改法。
 
-备题（每题一次，约一两分钟，课前做）：让 Claude 按题面写暴力程序和随机数据程序，用样例核对。
-点评（每份代码）：编译 -> 样例 -> 和暴力程序对照，找最小的反例 -> Claude 讲解 -> 验证改好的代码。
-老师给的标答和原始数据放在 given/<题号>/，有就用，没有也行。
+备题（每题一次，约一两分钟，课前做）：让 Claude 按题面写暴力解法和数据生成器，用样例核对。
+讲评（每份代码）：编译 -> 样例 -> 和暴力解法对拍，找最小的反例 -> Claude 讲解 -> 验证改好的代码。
+教师给的标程和测试数据放在 given/<题号>/，有就用，没有也行。
 """
 import difflib
 import hashlib
@@ -79,7 +79,7 @@ def tag(text, name):
 
 
 def given(folder, label):
-    """老师放在 given/<题号>/ 的标答和原始数据。"""
+    """教师放在 given/<题号>/ 的标程和测试数据。"""
     d = folder / "given" / label
     std = next(iter(sorted(d.glob("*.cpp"))), None)
     data = []
@@ -99,8 +99,8 @@ PREPARE_ASK = """<statement>
 {std}
 请输出：
 <unique>yes 或 no。同一输入只有一种正确输出（忽略空白）写 yes；多种都算对写 no。</unique>
-<brute>暴力程序。严格照题意直接模拟或枚举，越直白越好，宁可慢，绝不能错。只需在几毫秒内处理下面 1 到 3 档的小数据。</brute>
-<gen>数据生成程序。main(int argc, char** argv)，argv[1] 是随机种子，argv[2] 是档位。
+<brute>暴力解法。严格照题意直接模拟或枚举，越直白越好，宁可慢，绝不能错。只需在几毫秒内处理下面 1 到 3 档的小数据。</brute>
+<gen>数据生成器。main(int argc, char** argv)，argv[1] 是随机种子，argv[2] 是档位。
 档位 1：规模极小，n 约 1 到 3，数值极小，让人能手算。档位 2：n 约 2 到 5。档位 3：n 约 4 到 8，数值小但多变。
 档位 9：达到题目数据范围的上限，用来测时间。
 每档都要覆盖边界、重复、相等和特殊结构；必须满足题面的全部限制。</gen>
@@ -121,7 +121,7 @@ def prepare(folder, label, say=lambda s: None, model="opus", ask=ask):
     prompt = PREPARE_ASK.format(statement=statement, std=f"<reference>\n{std}\n</reference>\n" if std else "")
     problem, usd = "", 0
     for attempt in range(2):
-        say("正在备题：写对照用的暴力程序和随机数据" if not attempt else "备题没有通过核对，正在重写")
+        say("正在备题：写对拍用的暴力解法和数据生成器" if not attempt else "备题没有通过核对，正在重写")
         text, usage = ask(PREPARE, prompt + problem, model=model, effort="medium")
         usd += usage.get("usd") or 0
         brute, gen = tag(text, "brute"), tag(text, "gen")
@@ -131,34 +131,34 @@ def prepare(folder, label, say=lambda s: None, model="opus", ask=ask):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(made, ensure_ascii=False, indent=1), "utf-8")
             return made
-        problem = f"\n你上次写的程序没有通过核对：{error}\n上次的暴力程序：\n{brute}\n上次的生成程序：\n{gen}\n请改正后按同样格式重新输出全部标签。"
+        problem = f"\n你上次写的程序没有通过核对：{error}\n上次的暴力解法：\n{brute}\n上次的生成器：\n{gen}\n请改正后按同样格式重新输出全部标签。"
     raise ReviewError("备题失败：" + error)
 
 
 def check_prepared(brute, gen, std, statement, bin_):
     if not (brute and gen):
         return "缺少 brute 或 gen"
-    b, e1 = build(brute, bin_, "暴力程序")
-    g, e2 = build(gen, bin_, "生成程序")
+    b, e1 = build(brute, bin_, "暴力解法")
+    g, e2 = build(gen, bin_, "生成器")
     if not (b and g):
         return e1 or e2
     for i, o in samples(statement):
         r = run([b], i, 10, 1024)
         if r.status != "OK" or not same(r.out, o):
-            return f"样例输入\n{i}应输出\n{o}\n暴力程序结果 {r.status}\n{r.out[:500]}"
-    s = build(std, bin_, "标答")[0] if std else None
+            return f"样例输入\n{i}应输出\n{o}\n暴力解法结果 {r.status}\n{r.out[:500]}"
+    s = build(std, bin_, "标程")[0] if std else None
     for size in (1, 2, 3):
         for seed in range(1, 13):
             d = run([g, seed, size], "", 5, 1024)
             if d.status != "OK" or not d.out.strip():
-                return f"生成程序在种子 {seed}、档位 {size} 出错：{d.status}"
+                return f"生成器在种子 {seed}、档位 {size} 出错：{d.status}"
             r = run([b], d.out, 3, 1024)
             if r.status != "OK":
-                return f"暴力程序在下面的输入上出错：{r.status}\n{d.out[:500]}"
+                return f"暴力解法在下面的输入上出错：{r.status}\n{d.out[:500]}"
             if s:
                 t = run([s], d.out, 5, 1024)
                 if t.status == "OK" and not same(t.out, r.out):
-                    return f"暴力程序和标答不一致。输入\n{d.out[:500]}\n标答\n{t.out[:300]}\n暴力\n{r.out[:300]}"
+                    return f"暴力解法和标程不一致。输入\n{d.out[:500]}\n标程\n{t.out[:300]}\n暴力\n{r.out[:300]}"
     return ""
 
 
@@ -169,7 +169,7 @@ def hand_size(text):
 
 
 def fuzz(exe, prep, bin_, seconds, mb, budget=6.0, each=240):
-    """和暴力程序对照。-> {"tests", "bad", "case": 最小反例或 None}"""
+    """和暴力解法对拍。-> {"tests", "bad", "case": 最小反例或 None}"""
     b, g = compile_cpp(prep["brute"], bin_)[0], compile_cpp(prep["gen"], bin_)[0]
     end = time.monotonic() + budget
     tests, found = 0, []
@@ -214,7 +214,7 @@ def slowest(exe, prep, bin_, seconds, mb):
 
 
 def on_data(exe, data, seconds, mb):
-    """跑老师给的原始数据，返回没通过的 [(名字, 状态)]。"""
+    """跑教师给的测试数据，返回没通过的 [(名字, 状态)]。"""
     def one(pair):
         r = run([exe], pair[0].read_bytes(), seconds, mb)
         ok = r.status == "OK" and same(r.out, pair[1].read_text("utf-8", "replace"))
@@ -262,7 +262,7 @@ def facts(e, unique):
         lines.append(f"最大规模数据：{e['big'][0]}，用时 {e['big'][1]} 毫秒")
     if e["data"]:
         bad = e["data"]["failed"]
-        lines.append(f"老师的原始数据：{e['data']['count']} 组，没通过 {len(bad)} 组"
+        lines.append(f"教师给的测试数据：{e['data']['count']} 组，没通过 {len(bad)} 组"
                      + ("：" + "、".join(f"{n}({s})" for n, s in bad[:20]) if bad else ""))
     return "\n".join(lines)
 
@@ -332,7 +332,7 @@ def passed(e, before):
 
 
 def review(folder, name, on=lambda kind, value: None, model="opus", effort="medium", ask=ask):
-    """点评 code/<name>。进度用 on(种类, 内容) 通知：step、facts、text、time、done。"""
+    """讲评 code/<name>。进度用 on(种类, 内容) 通知：step、facts、text、time、done。"""
     with ThreadPoolExecutor(1) as pool:
         return _review(folder, name, on, model, effort, ask, pool)
 
@@ -364,7 +364,7 @@ def _review(folder, name, on, model, effort, ask, pool):
     on("step", "正在讲解")
     numbered = "\n".join(f"{i:3}| {line}" for i, line in enumerate(code.rstrip("\n").split("\n"), 1))
     prompt = REVIEW_ASK.format(statement=statement, code=numbered, facts=facts(before, prep["unique"]),
-                               std=f"<reference>老师的标答，只用来判断对错，不要照抄：\n{std}\n</reference>\n" if std else "")
+                               std=f"<reference>教师给的标程，只用来判断对错，不要照抄：\n{std}\n</reference>\n" if std else "")
     seen, early = [], []
 
     def text_in(part):
@@ -414,13 +414,13 @@ def _review(folder, name, on, model, effort, ask, pool):
 
 
 def verdict(r):
-    """给老师看的验证说明。"""
+    """给教师看的验证说明。"""
     b, a = r["before"], r["after"]
     if b["error"]:
         return b["error"] + "。讲评没有用程序核对，请人工检查。"
     lines = []
     if r["unique"]:
-        lines.append(f"正确答案由{'暴力程序算出，暴力程序已与标答核对' if r['std'] else '按题意写的暴力程序算出，已用样例核对'}。")
+        lines.append(f"正确答案由{'暴力解法算出，暴力解法已与标程核对' if r['std'] else '按题意写的暴力解法算出，已用样例核对'}。")
         lines.append(f"原代码在 {b['tests']} 组随机小数据里错 {b['bad']} 组。")
     else:
         lines.append("这题有多种正确输出，没有自动对拍，请人工检查。")
@@ -432,7 +432,7 @@ def verdict(r):
         big = f"，最大规模数据用时 {a['big'][1]} 毫秒" if a["big"] and a["big"][0] == "OK" else ""
         lines.append(f"改好的代码{'通过了全部' if r['ok'] else '**没有全部通过**，请不要直接使用；共测'} {a['tests']} 组随机小数据{big}。没有提交到 OJ。")
         if a["data"]:
-            lines.append(f"老师的原始数据 {a['data']['count']} 组，改后没通过 {len(a['data']['failed'])} 组。")
+            lines.append(f"教师给的测试数据 {a['data']['count']} 组，改后没通过 {len(a['data']['failed'])} 组。")
     return "\n".join("- " + x for x in lines)
 
 
@@ -445,4 +445,4 @@ def markdown(r):
     diff = "\n".join(list(difflib.unified_diff(r["code"].splitlines(), r["fixed"].splitlines(), "原代码", "改后", lineterm="", n=2))) if r["fixed"] else ""
     if diff:
         text = replace_section(text, "改好的代码", f"```diff\n{diff}\n```\n\n完整代码：\n\n```cpp\n{r['fixed'].rstrip()}\n```")
-    return f"# 讲评 {Path(r['name']).stem}\n\n{text.rstrip()}\n\n## 给老师：怎样验证的\n\n{verdict(r)}\n"
+    return f"# 讲评 {Path(r['name']).stem}\n\n{text.rstrip()}\n\n## 给教师：怎样验证的\n\n{verdict(r)}\n"

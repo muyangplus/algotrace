@@ -50,7 +50,7 @@ body.big{font-size:21px}.big .lead{font-size:27px}.big .lines{font-size:19px}.bi
 </style></head><body><main>
 <h1 id="title">代码讲评</h1><p class="sub" id="meta"></p>
 <div class="bar"><label>题目<select id="prob"></select></label><label>学生<select id="who"></select></label><label>哪一次提交<select id="sub"></select></label>
-<button class="go" id="go">开始点评</button><div class="end"><button id="big" aria-pressed="false">放大字号</button><button id="set">设置</button></div></div>
+<button class="go" id="go">开始讲评</button><div class="end"><button id="big" aria-pressed="false">放大字号</button><button id="set">设置</button></div></div>
 <ol class="steps" id="steps" hidden></ol><p class="note" id="err" role="alert" hidden></p>
 <div class="cols"><div class="code"><div class="tabs" role="tablist"><button role="tab" id="t0" aria-selected="true">原代码</button><button role="tab" id="t1" aria-selected="false" disabled>改动</button><button role="tab" id="t2" aria-selected="false" disabled>改好的代码</button><span id="lang"></span></div><div class="lines" id="lines" tabindex="0"></div></div>
 <div id="out"></div></div>
@@ -101,12 +101,12 @@ function draw(){const out=$('out');out.replaceChildren();if(!R)return;
   const p=parts(R.text||''),b=R.before,c=b&&b.case;
   if(b&&b.error)out.append(el('p','没有在本机运行这份代码：'+b.error,'note'));
   if(R.after&&!R.ok&&!busy)out.append(el('p','改好的代码没有全部通过本机验证，请先不要给学生看。','note'));
-  if(!R.text&&!busy&&!b)out.append(el('div','选好学生和提交，按“开始点评”。','empty'));
+  if(!R.text&&!busy&&!b)out.append(el('div','选好学生和提交，按“开始讲评”。','empty'));
   for(const t of TITLES){const has=p[t]!=null;if(!has&&!(t==='反例'&&c))continue;
     const s=card(t==='一句话'?null:t,t==='一句话'?'lead':'');
     if(t==='反例'&&c){const g=el('div',null,'io');[['输入',c.input,''],['你的输出'+(c.status==='OK'?'':'（'+c.status+'）'),c.yours||'（没有输出）','no'],['正确输出',c.right,'yes']].forEach(([n,x,k])=>{const d=el('div',null,k);d.append(el('span',n),el('pre',x.trim()));g.append(d)});s.append(g)}
     if(has)md(s,t==='错在哪里'?p[t].replace(/^[*\s]*错误(行|原因)[：:].*\n?/gm,''):p[t]);out.append(s)}
-  if(R.verdict){const s=card(null,'teacher'),d=el('details');d.append(el('summary','给老师：怎样验证的'));md(d,R.verdict);
+  if(R.verdict){const s=card(null,'teacher'),d=el('details');d.append(el('summary','给教师：怎样验证的'));md(d,R.verdict);
     if(R.seconds)d.append(el('p','用时：'+Object.entries(R.seconds).map(([k,v])=>k+' '+v+' 秒').join('，')));s.append(d);out.append(s)}}
 const STEPS=[['备题','备题'],['找到反例','找反例'],['讲完主要错误','思路和主要错误'],['讲解写完','反例讲解和改法'],['全部完成','验证改好的代码']];
 function steps(){const u=$('steps');u.hidden=!busy&&!R?.seconds;u.replaceChildren();const t=R?.seconds||took;let now=false;
@@ -118,9 +118,9 @@ function picks(keep){const p=$('prob').value,who=[...new Set(L.items.filter(x=>x
   fill($('who'),who.map(w=>{const x=L.items.filter(i=>i.problem===p&&i.who===w),z=x[x.length-1];return[w,w+'　'+(z.score==null?'未评测':z.score+' 分')]}),keep);
   subs(keep)}
 function subs(keep){const x=L.items.filter(i=>i.problem===$('prob').value&&i.who===$('who').value).reverse();
-  fill($('sub'),x.map((i,n)=>[i.name,'第 '+i.no+' 次　'+(i.score==null?'未评测':i.score+' 分')+(n?'':'（最后一次）')+(i.done?'　已点评':'')]),keep)}
+  fill($('sub'),x.map((i,n)=>[i.name,'第 '+i.no+' 次　'+(i.score==null?'未评测':i.score+' 分')+(n?'':'（最后一次）')+(i.done?'　已讲评':'')]),keep)}
 async function open_(){const n=$('sub').value;fail();R=null;tab=0;$('go').disabled=!n||busy;if(!n)return show();
-  const r=await api('/api/get?name='+encodeURIComponent(n));if(!r.ok)return fail(await r.text());const v=await r.json();if($('sub').value!==n)return;R=v;$('lang').textContent=n;$('go').textContent=R.text?'重新点评':'开始点评';show()}
+  const r=await api('/api/get?name='+encodeURIComponent(n));if(!r.ok)return fail(await r.text());const v=await r.json();if($('sub').value!==n)return;R=v;$('lang').textContent=n;$('go').textContent=R.text?'重新讲评':'开始讲评';show()}
 async function list(keep){const r=await api('/api/list');if(!r.ok)return fail('读取失败，请看命令行窗口');const t=await r.text();if(keep&&t===last)return;last=t;L=JSON.parse(t);$('title').textContent=L.title+'　代码讲评';$('meta').textContent=L.note;fill($('prob'),L.problems.map(p=>[p.id,p.id+'　'+p.title]),keep);picks(keep)}
 async function go(){if(busy)return;const name=$('sub').value;busy=true;took={};clock0=Date.now();fail();tab=0;R={code:R.code,text:''};
   for(const i of['go','prob','who','sub'])$(i).disabled=true;show();const tick=setInterval(steps,1000);
@@ -132,7 +132,7 @@ async function go(){if(busy)return;const name=$('sub').value;busy=true;took={};c
       draw();code();steps()}
     if(!end)throw Error('程序中途断开了，请看命令行窗口。')}
   catch(e){fail(e.message)}
-  clearInterval(tick);busy=false;for(const i of['go','prob','who','sub'])$(i).disabled=false;const x=L.items.find(i=>i.name===name);if(x&&R.seconds)x.done=true;subs(true);$('go').textContent='重新点评';show()}
+  clearInterval(tick);busy=false;for(const i of['go','prob','who','sub'])$(i).disabled=false;const x=L.items.find(i=>i.name===name);if(x&&R.seconds)x.done=true;subs(true);$('go').textContent='重新讲评';show()}
 $('prob').onchange=()=>{picks();open_()};$('who').onchange=()=>{subs();open_()};$('sub').onchange=open_;$('go').onclick=go;
 [0,1,2].forEach(i=>$('t'+i).onclick=()=>{tab=i;code()});
 $('big').onclick=()=>$('big').setAttribute('aria-pressed',document.body.classList.toggle('big'));
