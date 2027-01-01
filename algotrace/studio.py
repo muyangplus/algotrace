@@ -38,15 +38,30 @@ def listing(folder):
             "problems": [p for p in problems if p["id"] in used], "items": items}
 
 
-class Studio:
-    def __init__(self, folder, engine="cli", model="opus", effort="medium"):
-        self.folder, self.engine, self.model, self.effort = folder, engine, model, effort
+class Way:
+    """怎样调用 Claude。几场比赛共用一份设置，同一时间只讲评一份代码。"""
+
+    def __init__(self, engine="cli", model="opus", effort="medium"):
+        self.engine, self.model, self.effort = engine, model, effort
         self.key = ""
-        self.token = secrets.token_urlsafe(24)
         self.lock = threading.Lock()
 
     def ask(self):
         return claude_cli.ask if self.engine == "cli" else claude_api.asker(self.key)
+
+
+class Studio:
+    def __init__(self, folder, way=None, token=None, people=None):
+        """people 是场内编号 -> 全部比赛里的编号，平台里显示后者。"""
+        self.folder, self.way, self.people = folder, way or Way(), people or {}
+        self.token = token or secrets.token_urlsafe(24)
+
+    def list(self):
+        found = listing(self.folder)
+        for x in found["items"]:
+            x["who"] = self.people.get(x["who"], x["who"])
+        found["items"].sort(key=lambda x: (x["problem"], int(x["who"][1:]), x["no"]))
+        return found
 
     def get(self, name):
         if not NAME.fullmatch(name) or not (self.folder / "code" / name).is_file():
@@ -58,69 +73,76 @@ class Studio:
         return {"code": (self.folder / "code" / name).read_text("utf-8"), "text": ""}
 
     def handler(studio):
-        class Handler(LocalHandler):
+        class Handler(ReviewHandler):
             token = studio.token
 
             def do_GET(self):
                 url = urlsplit(self.path)
-                if not self.allowed(url.path == "/"):
-                    return
-                if url.path == "/":
-                    page = Path(__file__).with_name("review.html").read_text("utf-8")
-                    self.send(page.replace("/*TOKEN*/", studio.token), "text/html")
-                elif url.path == "/api/list":
-                    self.send(listing(studio.folder))
-                elif url.path == "/api/get":
-                    r = studio.get((parse_qs(url.query).get("name") or [""])[0])
-                    self.send(r) if r else self.send("没有这份代码", "text/plain", 404)
-                elif url.path == "/api/engine":
-                    self.send({"engine": studio.engine, "key": bool(studio.key or os.environ.get("ANTHROPIC_API_KEY")),
-                               "host": claude_api.host()})
-                else:
-                    self.send("没有这个页面", "text/plain", 404)
+                if self.allowed(url.path == "/"):
+                    self.review_get(studio, url.path, url.query)
 
             def do_POST(self):
-                if not self.allowed():
-                    return
-                body = self.body()
-                if body is None:
-                    return
-                if self.path == "/api/engine" and body.get("engine") in ("cli", "api"):
-                    studio.engine = body["engine"]
-                    studio.key = (body.get("key") or "").strip() or studio.key
-                    self.send({"ok": True})
-                elif self.path == "/api/review" and NAME.fullmatch(str(body.get("name"))):
-                    self.stream(body["name"])
-                else:
-                    self.send("没有这个操作", "text/plain", 404)
-
-            def stream(self, name):
-                if not studio.lock.acquire(blocking=False):
-                    return self.send("正在讲评另一份代码，请等它完成", "text/plain", 409)
-                try:
-                    self.send_response(200)
-                    self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
-                    self.common()
-
-                    def on(kind, value):
-                        if kind == "done":
-                            value = {**value, "verdict": verdict(value)}
-                        try:
-                            self.wfile.write((json.dumps([kind, value], ensure_ascii=False) + "\n").encode())
-                            self.wfile.flush()
-                        except OSError:
-                            pass        # 页面关了也继续做完，结果会存下来
-
-                    print(f"讲评 {name}", flush=True)
-                    try:
-                        r = review(studio.folder, name, on, studio.model, studio.effort, studio.ask())
-                        print("  " + "，".join(f"{k} {v} 秒" for k, v in r["seconds"].items()), flush=True)
-                    except (ReviewError, ClaudeError, OSError) as e:
-                        print(f"  [错误] {e}", flush=True)
-                        on("error", str(e))
-                finally:
-                    studio.lock.release()
+                if self.allowed():
+                    body = self.body()
+                    if body is not None:
+                        self.review_post(studio, self.path, body)
         return Handler
+
+
+class ReviewHandler(LocalHandler):
+    """讲评页面和它的接口。单独打开时在根地址，平台里在 /review/<比赛>/ 下面，base 是那段前缀。"""
+
+    def review_get(self, studio, path, query, base=""):
+        if path == "/":
+            page = Path(__file__).with_name("review.html").read_text("utf-8")
+            self.send(page.replace("/*TOKEN*/", studio.token).replace("/*BASE*/", base), "text/html")
+        elif path == "/api/list":
+            self.send(studio.list())
+        elif path == "/api/get":
+            r = studio.get((parse_qs(query).get("name") or [""])[0])
+            self.send(r) if r else self.send("没有这份代码", "text/plain", 404)
+        elif path == "/api/engine":
+            self.send({"engine": studio.way.engine, "key": bool(studio.way.key or os.environ.get("ANTHROPIC_API_KEY")),
+                       "host": claude_api.host()})
+        else:
+            self.send("没有这个页面", "text/plain", 404)
+
+    def review_post(self, studio, path, body):
+        if path == "/api/engine" and body.get("engine") in ("cli", "api"):
+            studio.way.engine = body["engine"]
+            studio.way.key = (body.get("key") or "").strip() or studio.way.key
+            self.send({"ok": True})
+        elif path == "/api/review" and NAME.fullmatch(str(body.get("name"))):
+            self.stream(studio, body["name"])
+        else:
+            self.send("没有这个操作", "text/plain", 404)
+
+    def stream(self, studio, name):
+        if not studio.way.lock.acquire(blocking=False):
+            return self.send("正在讲评另一份代码，请等它完成", "text/plain", 409)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.common()
+
+            def on(kind, value):
+                if kind == "done":
+                    value = {**value, "verdict": verdict(value)}
+                try:
+                    self.wfile.write((json.dumps([kind, value], ensure_ascii=False) + "\n").encode())
+                    self.wfile.flush()
+                except OSError:
+                    pass        # 页面关了也继续做完，结果会存下来
+
+            print(f"讲评 {name}", flush=True)
+            try:
+                r = review(studio.folder, name, on, studio.way.model, studio.way.effort, studio.way.ask())
+                print("  " + "，".join(f"{k} {v} 秒" for k, v in r["seconds"].items()), flush=True)
+            except (ReviewError, ClaudeError, OSError) as e:
+                print(f"  [错误] {e}", flush=True)
+                on("error", str(e))
+        finally:
+            studio.way.lock.release()
 
 
 def main(argv):
@@ -136,18 +158,18 @@ def main(argv):
     folder = Path(args.folder)
     if not (folder / "contest.json").exists():
         sys.exit("[错误] 这个文件夹里没有比赛数据，请先用 connect 取得。")
-    studio = Studio(folder, args.engine, args.model, args.effort)
+    studio = Studio(folder, Way(args.engine, args.model, args.effort))
     if args.engine == "api" and claude_api.host():
         print(f"注意：代码会发给 {claude_api.host()}，不是 Claude 官方接口。")
     try:
         if args.prepare:
             for p in listing(folder)["problems"]:
                 print(f"{p['id']}：", end="", flush=True)
-                prepare(folder, p["id"], lambda s: print(s, end="；", flush=True), args.model, studio.ask())
+                prepare(folder, p["id"], lambda s: print(s, end="；", flush=True), args.model, studio.way.ask())
                 print("好了")
             return
         if args.only:
-            r = review(folder, args.only, lambda k, v: k == "step" and print(v, flush=True), args.model, args.effort, studio.ask())
+            r = review(folder, args.only, lambda k, v: k == "step" and print(v, flush=True), args.model, args.effort, studio.way.ask())
             print(json.dumps(r["seconds"], ensure_ascii=False), "通过验证" if r["ok"] else "没有全部通过验证")
             print(f"讲评在 {folder / 'review' / (Path(args.only).stem + '.md')}")
             return

@@ -245,6 +245,13 @@ class Events:
         return found
 
 
+def examples(events, topic, low, high, limit=3):
+    """往届题目里考这个知识点、难度合适的题，给教师选题时参考。"""
+    found = [{"event": e["name"], "year": p["year"], "label": p["label"], "title": p["title"], "difficulty": p["difficulty"]}
+             for e in events.list for p in e["papers"] if topic in p["topics"] and (low is None or low <= p["difficulty"] <= high)]
+    return sorted(found, key=lambda x: x["difficulty"])[:limit]
+
+
 def levels(event):
     """奖项 -> 各年平均的分数线，高的在前。"""
     bars = {}
@@ -327,11 +334,16 @@ def estimate(event, contests, who=None):
             "sure": "较高" if alike >= .7 and count >= 6 else "中等" if alike >= .5 else "较低"}
 
 
+def weakness(contests, who=None, limit=5):
+    """没有往届题目可比时，按弱点安排，得分率低的在前。"""
+    return [{"topic": w["topic"], "from": None, "to": max((p["difficulty"] or 0 for p in w["problems"]), default=0) or None,
+             "lost": None, "rate": w["rate"]} for w in stats.weak(contests, who)][:limit]
+
+
 def training(event, contests, who=None, limit=5):
     """先补什么：按往届题估计每年丢多少分，丢得多的在前；没有往届题目时，按弱点。难度从现在稳的往上一级开始。"""
     if not event["papers"]:
-        return [{"topic": w["topic"], "from": None, "to": max((p["difficulty"] or 0 for p in w["problems"]), default=0) or None,
-                 "lost": None, "rate": w["rate"]} for w in stats.weak(contests, who)][:limit]
+        return weakness(contests, who, limit)
     full = 1 if event["scoring"] == "solved" else event["full"] or 100
     years, lost = len({p["year"] for p in event["papers"]}), {}
     for p in event["papers"]:
