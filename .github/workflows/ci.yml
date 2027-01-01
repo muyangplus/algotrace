@@ -12,9 +12,10 @@ jobs:
   test:
     strategy:
       fail-fast: false
+      # Python 3.9 在更新的 Ubuntu 镜像上没有提供。
       matrix:
         include:
-          - { os: ubuntu-latest, python: "3.9" }
+          - { os: ubuntu-24.04, python: "3.9" }
           - { os: ubuntu-latest, python: "3.13" }
           - { os: windows-latest, python: "3.13" }
     runs-on: ${{ matrix.os }}

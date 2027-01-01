@@ -15,6 +15,8 @@ from algotrace import claude_cli, review as R
 from algotrace.sandbox import risky, run
 from algotrace.studio import Studio
 
+# Windows 上文件被占用时删不掉临时文件夹，不算测试失败；Python 3.9 没有这个参数
+KEEP_GOING = {"ignore_cleanup_errors": True} if sys.version_info >= (3, 10) else {}
 STATEMENT = """# 数子段
 
 时间限制 1000 ms，内存限制 256 MB
@@ -99,7 +101,7 @@ def contest(root):
 class Sandbox(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.tmp = tempfile.TemporaryDirectory(**KEEP_GOING)
         cls.addClassCleanup(cls.tmp.cleanup)
 
     def go(self, body, **kw):
@@ -146,7 +148,7 @@ class Pieces(unittest.TestCase):
 @unittest.skipUnless(shutil.which("g++"), "需要 g++")
 class Flow(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.tmp = tempfile.TemporaryDirectory(**KEEP_GOING)
         self.addCleanup(self.tmp.cleanup)
         self.folder = contest(self.tmp.name)
 
