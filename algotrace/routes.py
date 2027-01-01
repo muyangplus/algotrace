@@ -1,12 +1,12 @@
 """网页用的接口：把各模块的结果整理成页面要的样子。计算都在 stats、events 和 roster 里，这里不另算。"""
-from . import classroom, plans, stats
+from . import classroom, lessons, plans, stats
 from .classroom import ClassroomError, Topics
 from .events import SCORING, TEMPLATES, Events, compare, estimate, examples, training
 from .roster import KINDS, Roster
 
 
 def register(web):
-    for add in (roster_routes, track_routes, event_routes, round_routes):
+    for add in (roster_routes, track_routes, event_routes, round_routes, lesson_routes):
         add(web)
 
 
@@ -50,6 +50,15 @@ def roster_routes(web):
             people.find(s)
         return students, v.get("day") or web.today(), v.get("to") or None, v.get("leave") or None
 
+    def makeup(roster, found, to):
+        """补课规则打开时，说明转到一个授课班要补哪些课。"""
+        store = lessons.Lessons(root)
+        if not to or not store.makeup["on"] or roster.group(to)["kind"] != "teach":
+            return []
+        contests = classroom.load(root)["contests"]
+        lack = {s: lessons.lacking(store, roster, roster.group(to)["id"], contests, s, web.today()) for s in found["go"]}
+        return [f"{s} 要补 {len(x)} 节课：{'、'.join(dict.fromkeys(i['topic'] for i in x))}" for s, x in lack.items() if x]
+
     @web.route("GET", "/api/roster")
     def show(query):
         roster, people, today = Roster(root), classroom.register(root), web.today()
@@ -75,7 +84,7 @@ def roster_routes(web):
     def plan(v):
         roster = Roster(root)
         found = roster.plan(*chosen(v))
-        return {**found, "lines": roster.describe(found)}
+        return {**found, "lines": roster.describe(found) + makeup(roster, found, v.get("to"))}
 
     @web.route("POST", "/api/roster/move")
     def move(v):
@@ -325,7 +334,7 @@ def round_routes(web):
     @web.route("GET", "/api/today")
     def today(query):
         """每个班级和分组走到哪一步。"""
-        return {"rounds": {g["id"]: look({"group": g["id"]}, None)[2] for g in Roster(root).groups if g["kind"] != "teach"}}
+        return {"lessons": {g["id"]: brief(web, g) for g in Roster(root).groups if g["kind"] == "teach"}, "rounds": {g["id"]: look({"group": g["id"]}, None)[2] for g in Roster(root).groups if g["kind"] != "teach"}}
 
     @web.route("POST", "/api/round/reviewed")
     def reviewed(v):
@@ -355,5 +364,98 @@ def round_routes(web):
         group = Roster(root).group(v.get("group"))
         store = plans.Plans(root)
         store.set_every(group["id"], v.get("days"))
+        store.save()
+        return {"ok": True}
+
+
+def brief(web, group):
+    """一个班的课程：每节课走到哪一步，几个人掌握了。"""
+    roster, store, today = Roster(web.root), lessons.Lessons(web.root), web.today()
+    rows, contests = store.of(group["id"]), classroom.load(web.root)["contests"]
+    at, done = lessons.now(rows, today), lessons.over(rows, today)
+    out = []
+    for i, x in enumerate(rows):
+        students = roster.at(group["id"], x["day"])
+        each = {s: lessons.master(x, contests, s) for s in students} if x in done else {}
+        out.append({"id": x["id"], "no": i + 1, "day": x["day"], "topic": x["topic"], "stage": lessons.stage(x), "over": x in done,
+                    "students": len(students), "known": sum(r is not None for r in each.values()), "ok": sum(map(lessons.passed, each.values())), "each": each})
+    return {"now": at, "lessons": out}
+
+
+def lesson_routes(web):
+    root = web.root
+
+    def place(v):
+        group = Roster(root).group(v.get("group"))
+        if group["kind"] != "teach":
+            raise ClassroomError(f"「{group['name']}」不是授课的班级")
+        return group
+
+    @web.route("GET", "/api/lessons")
+    def show(query):
+        group, roster, store = place(query), Roster(root), lessons.Lessons(root)
+        found, contests, events = brief(web, group), classroom.load(root)["contests"], Events(root)
+        students = roster.at(group["id"], web.today())
+        done = lessons.over(store.of(group["id"]), web.today())
+        chosen = events.chosen(group["id"])
+        e = events.get(chosen[0]) if chosen else None
+        need = list(dict.fromkeys(t for p in e["papers"] for t in p["topics"])) if e else []
+        planned = {x["topic"] for x in store.of(group["id"])}
+        return {**found, "students": [{"id": s, "each": {x["id"]: lessons.master(x, contests, s) for x in done}, "streak": lessons.streak(done, contests, s),
+                                       "lacking": lessons.lacking(store, roster, group["id"], contests, s, web.today())} for s in students],
+                "makeup": store.makeup, "event": e and {"id": e["id"], "name": e["name"], "need": len(need), "left": [t for t in need if t not in planned]}}
+
+    @web.route("GET", "/api/lesson")
+    def one(query):
+        group, roster, store = place(query), Roster(root), lessons.Lessons(root)
+        x, rows = store.get(group["id"], query.get("id")), store.of(group["id"])
+        contests, at = classroom.load(root)["contests"], rows.index(x)
+        students = roster.at(group["id"], x["day"])
+        before, after = rows[at - 1] if at else None, rows[at + 1] if at + 1 < len(rows) else None
+        name = lambda y: y and {"id": y["id"], "no": rows.index(y) + 1, "topic": y["topic"], "day": y["day"]}
+        every = [{"id": s, "before": stats.mean(lessons.rates(x, contests, s, False)), "after": lessons.master(x, contests, s),
+                  "count": len(lessons.rates(x, contests, s))} for s in students]
+        return {**x, "no": at + 1, "count": len(rows), "stage": lessons.stage(x), "current": at == lessons.now(rows, web.today()), "students": every,
+                "previous": before and {**name(before), "known": sum(lessons.master(before, contests, s) is not None for s in students),
+                                        "missed": lessons.missed(before, contests, students)},
+                "next": name(after), "examples": lessons.choices(x, contests, Events(root), students), "practice": lessons.practice(x, contests, students),
+                "contests": [head(c) for c in reversed(contests)], "names": list(classroom.GROUP)}
+
+    @web.route("POST", "/api/lesson/add")
+    def add(v):
+        group, store = place(v), lessons.Lessons(root)
+        count = store.add(group["id"], v.get("text"), v.get("first") or web.today(), v.get("every"))
+        store.save()
+        return {"count": count}
+
+    @web.route("POST", "/api/lesson/save")
+    def save(v):
+        group, store = place(v), lessons.Lessons(root)
+        fields = v.get("fields")
+        if not isinstance(fields, dict):
+            raise ClassroomError("格式不对")
+        ids = {f.name for _, f in classroom.traces(root)}
+        for k in lessons.LINKS:
+            if isinstance(fields.get(k), list) and not set(map(str, fields[k])) <= ids:
+                raise ClassroomError("没有这场比赛")
+        store.change(group["id"], v.get("id"), fields)
+        store.save()
+        return {"ok": True}
+
+    @web.route("POST", "/api/lesson/remove")
+    def remove(v):
+        group, store = place(v), lessons.Lessons(root)
+        store.remove(group["id"], v.get("id"))
+        store.save()
+        return {"ok": True}
+
+    @web.route("GET", "/api/settings")
+    def settings(query):
+        return {"makeup": lessons.Lessons(root).makeup}
+
+    @web.route("POST", "/api/settings")
+    def change(v):
+        store = lessons.Lessons(root)
+        store.set_makeup(v.get("on"), v.get("line"), v.get("other"))
         store.save()
         return {"ok": True}
