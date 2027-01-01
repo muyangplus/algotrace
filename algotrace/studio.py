@@ -158,7 +158,7 @@ def main(argv):
     except ModelError as e:
         sys.exit(f"[错误] {e}")
     studio = Studio(folder, way)
-    print(f"使用 {way.label()} 讲评，题面和去除身份信息后的代码将发送给{way.to()}。")
+    print(f"讲评方式：{way.label()}。题面和去除身份信息后的代码的接收方：{way.to()}。")
     try:
         if args.prepare:
             for p in listing(folder)["problems"]:

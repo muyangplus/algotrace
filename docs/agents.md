@@ -66,5 +66,5 @@ python -m algotrace uninstall                      # 移除
 
 ## 验证情况
 
-- MCP 服务和各平台的配置写入已通过自动测试，尚未在 Cursor、Gemini CLI、GitHub Copilot 和 OpenCode 中实际使用。
+- 已在 Windows 上的 Claude Code 中用模拟数据完成备题、讲评和保存。其他平台的配置写入已通过自动测试，尚未实际使用。
 - Cursor 对单次工具调用有时间限制，编译和对拍较慢时可能超时，重新调用即可。
