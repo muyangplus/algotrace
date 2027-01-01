@@ -5,7 +5,7 @@
 ## 测试
 
 ```bash
-python -m unittest tests.test_algotrace tests.test_connect tests.test_review tests.test_track
+python -m unittest tests.test_algotrace tests.test_connect tests.test_review tests.test_track tests.test_algohone
 ```
 
 `tests/golden.json` 是用 Hydro 的计分函数对 300 组随机提交算出的结果，由下面的命令生成：
