@@ -11,15 +11,17 @@ import queue
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime
 from pathlib import Path
 
+from . import algohone_install
+from .algohone_install import HIDE
 from .classroom import ClassroomError
 
-INSTALL = "npm install -g @muyangplus/algohone"
-HIDE = 0x08000000 if os.name == "nt" else 0
+INSTALL = "python -m algotrace plugins install algohone"
 # 算砚能创建比赛的站点和赛制
 KINDS = ("hydro", "hoj", "domjudge", "qduoj", "uoj")
 RULES = ("oi", "ioi", "acm")
@@ -30,10 +32,13 @@ def home():
 
 
 def command():
-    """启动算砚的命令。优先用它装在数据文件夹里的那一份。
+    """启动算砚的命令。优先用算迹装的那一份，其次是算砚装在数据文件夹里的，最后是 npm 装的。
 
     Windows 上 npm 装的是 .cmd，经过它启动就没法可靠地停下，所以改为直接用 node 运行。
     """
+    own = algohone_install.current()
+    if own:
+        return own["command"]
     node, exe = shutil.which("node"), shutil.which("algohone")
     places = [home() / "app" / "lib" / "cli.js"]
     if exe and os.name == "nt":
@@ -44,6 +49,18 @@ def command():
     if exe:
         return [exe]
     raise ClassroomError(f"没有找到算砚。请先安装：{INSTALL}")
+
+
+def environment(origin=None):
+    """运行算砚用的环境变量。"""
+    env = dict(os.environ)
+    # 算砚的脚本要用 Python。Windows 上的 python 命令可能只是应用商店的占位，所以告诉它用正在运行算迹的这一个
+    env.setdefault("AHO_PYTHON", sys.executable)
+    if algohone_install.current():
+        env["AHO_NO_UPDATE"] = "1"      # 这一份由算迹更新
+    if origin:
+        env["AHO_EMBED_ORIGIN"] = origin
+    return env
 
 
 class Service:
@@ -57,7 +74,7 @@ class Service:
         try:
             self.process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                             stderr=subprocess.STDOUT, creationflags=HIDE,
-                                            env={**os.environ, **({"AHO_EMBED_ORIGIN": origin} if origin else {})})
+                                            env=environment(origin))
         except OSError as e:
             raise ClassroomError(f"算砚没有正常运行：{e}") from None
         # 一直读到结束，免得算砚输出太多时停住

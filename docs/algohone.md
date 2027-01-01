@@ -4,11 +4,28 @@
 
 先用 [`connect`](getting-data.md#登录-hoj) 取得比赛。以下示例假设算砚的题目放在 `D:\题目`。算迹不修改这个文件夹里的文件。
 
-算砚没有安装时，只是少了组卷、发布题目和创建比赛，其他功能照常使用。查看装了没有、各能做什么：
+## 安装算砚
+
+没有安装算砚时，只是少了组卷、发布题目和创建比赛，其他功能照常使用。查看装了没有、各能做什么：
 
 ```bash
 python -m algotrace plugins
 ```
+
+由算迹安装，以后更新也用这条命令：
+
+```bash
+python -m algotrace plugins install algohone
+```
+
+- 装在你的用户文件夹的 `.algotrace` 里，不需要管理员权限，不改动电脑上已有的 Node.js、npm 和 PATH。想换位置时设置环境变量 `ALGOTRACE_HOME`。
+- 电脑上没有 Node.js 20 或更高版本时，会一起下载官方的 Node.js，只给算砚用。
+- 从 npm 官方下载，连不上时改用国内镜像 npmmirror。下载后先核对校验值并试运行，成功了才换上；断网或中断时，原来的版本不受影响。
+- 只装正式版，不会自己更新。
+
+卸载用 `python -m algotrace plugins uninstall algohone`，只删除程序，题目、站点连接和比赛计划都会保留。
+
+自己用 `npm install -g @muyangplus/algohone` 装过 0.8.0 或更高版本的，可以直接使用。
 
 ## 使用题目资料
 
@@ -27,15 +44,7 @@ python -m algotrace algohone link D:\题目
 
 ## 按弱点组卷
 
-这一步由算砚选题。这一步和后面两步要先安装 Node.js 20 或更高版本，再安装算砚：
-
-```bash
-npm install -g @muyangplus/algohone
-```
-
-要 0.8.0 或更高版本。
-
-然后运行：
+这一步由算砚选题。这一步和后面两步要先[安装算砚](#安装算砚)。
 
 ```bash
 python -m algotrace algohone pick D:\题目 --student S3         # 按一名学生的弱点，只看结果
