@@ -171,12 +171,15 @@ PAGES.lesson = async (id, tab = 'prep') => {
   if (g?.kind !== 'teach') return nothing('先在左侧选一个授课的班级');
   if (!id) { const D = await api('/api/lessons' + query()), x = D.lessons[D.now]; if (!x) return PAGES['lesson-new'](); id = route.args[0] = x.id; tab = LTAB[Math.min(x.stage, 4)] }
   if (!LTAB.includes(tab)) tab = 'prep';
-  const x = await api('/api/lesson' + query({ id })), on = x.examples.filter(p => p.chosen), known = x.students.filter(s => s.after != null), ok = known.filter(s => s.after >= MASTER - 1e-9);
+  const [x, W] = await Promise.all([api('/api/lesson' + query({ id })), ['class', 'home'].includes(tab) ? api('/api/works') : null]), on = x.examples.filter(p => p.chosen), known = x.students.filter(s => s.after != null), ok = known.filter(s => s.after >= MASTER - 1e-9);
   const f = { names: LNAME, notes: [`${on.length} 道例题`, esc(x.topic), x.class.length ? `${x.practice.problems.length} 道题` : '还没有成绩', x.assigned ? '已布置' : '分两组', known.length ? `${ok.length} / ${known.length} 人掌握` : '还没有成绩'], now: x.stage, done: j => j < x.stage, href: LTAB.map(t => lh(x, t)) };
-  return head(`第 ${x.no} 节　${esc(x.topic)}`, `${when(x.day)}上课，共 ${x.count} 节，${x.students.length} 人`, `<span class="q">${x.previous ? `<a class="btn" href="${lh(x.previous, tab)}">上一节</a>` : ''}${x.next ? `<a class="btn" href="${lh(x.next, tab)}">下一节</a>` : ''}</span>`) + fiveBar(f, LTAB.indexOf(tab)) + LESSON[tab](x, { on, known, ok });
+  return head(`第 ${x.no} 节　${esc(x.topic)}`, `${when(x.day)}上课，共 ${x.count} 节，${x.students.length} 人`, `<span class="q">${x.previous ? `<a class="btn" href="${lh(x.previous, tab)}">上一节</a>` : ''}${x.next ? `<a class="btn" href="${lh(x.next, tab)}">下一节</a>` : ''}</span>`) + fiveBar(f, LTAB.indexOf(tab)) + LESSON[tab](x, { on, known, ok, W, d: usual(x) });
 };
 const mark = (x, key, t, p, b) => `<div class="next"><div><h3>${x[key] ? '这一步做完了' : t}</h3><p>${x[key] ? '' : p}</p></div><button class="btn ${x[key] ? '' : 'go'}" data-do="lesson-mark" data-id="${x.id}" data-key="${key}" data-on="${x[key] ? '' : 1}">${x[key] ? '改为没做完' : b}</button></div>`;
 const linker = (x, key, t) => `<section class="card"><h3>${t}</h3><p class="hint">练习在 OJ 上建成一场比赛，用 connect 取得成绩后，在这里选它。里面的题都算这节课的知识点。</p><div class="gl2" style="margin-top:10px">${x[key].map(i => { const c = x.contests.find(c => c.id === i); return `<span class="chip">${c ? `<a href="${link('contest', i)}">${esc(c.title)}</a>` : esc(i)}<button class="lk" data-do="unlink" data-id="${x.id}" data-key="${key}" data-c="${esc(i)}">去掉</button></span>` }).join('')}<select data-change="link" data-id="${x.id}" data-key="${key}" aria-label="选一场比赛"><option value="">选一场比赛</option>${x.contests.filter(c => !x.class.includes(c.id) && !x.home.includes(c.id)).map(c => `<option value="${esc(c.id)}">${begun(c.begin)}　${esc(c.title)}</option>`).join('')}</select></div></section>`;
+// 例题的平均难度，练习按它上下浮动；例题都没有难度时是 0
+const usual = x => { const L = x.examples.filter(p => p.difficulty); return L.length ? Math.round(L.reduce((a, p) => a + p.difficulty, 0) / L.length) : 0 };
+const near = (d, a, b) => d ? { min: Math.max(1, d + a), max: Math.max(1, Math.min(10, d + b)) } : {};
 const LESSON = {
   prep(x, { on }) {
     const b = x.previous, seen = x.students.filter(s => s.before != null), m = b ? b.missed : [];
@@ -185,14 +188,17 @@ const LESSON = {
     <section class="card"><div class="ch"><h3>例题，已选 ${on.length} 道</h3><button class="btn" data-do="copy" data-text="${esc(x.topic)} 3 道">复制选题条件</button></div><p class="hint">比赛考过的题和往届题目里，考这个知识点的自动列出来。</p>${x.examples.length ? `<ul class="rows">${x.examples.map(p => row(`<label class="q"><input type="checkbox" data-example="${esc(p.id)}" data-id="${x.id}" ${p.chosen ? 'checked' : ''}><b>${esc(p.title)}</b></label><span class="hint">${esc(p.from)}${p.difficulty ? `，难度 ${p.difficulty}` : ''}</span><span class="x hint">${p.rate == null ? '学生没做过' : `这个班平均 ${Math.round(p.rate * 100)} 分`}</span>`)).join('')}</ul>` : '<p style="margin-top:8px">还没有这个知识点的题。</p>'}</section>` + mark(x, 'prepared', '备好课了吗', '选好的例题会按难度从低到高列在“讲课”里。', '备好了');
   },
   teach: (x, { on }) => (on.length ? on.map((p, i) => `<section class="card"><div class="ch"><h3>例 ${i + 1}　${esc(p.title)}</h3><span class="hint">${esc(p.from)}${p.difficulty ? `，难度 ${p.difficulty}` : ''}</span></div>${p.notes.length ? `<p class="hint" style="margin-top:4px">学生在这道题上犯过的错：</p><ul class="rows">${p.notes.map(n => row(`${n.cause ? `<span class="tag w">${esc(n.cause)}</span>` : ''}<span style="flex:1 1 220px">${esc(n.summary)}</span><a class="x" href="${link('contest', p.contest, 'code', p.label, n.student)}">看讲评</a>`)).join('')}</ul>` : `<p class="hint" style="margin-top:4px">${p.contest ? `还没有讲评过的代码。<a href="${link('contest', p.contest, 'code', p.label)}">去讲评</a>` : '往届题目，学生没做过，可以当堂练。'}</p>`}</section>`).join('') : nothing('还没有选例题', '在“备课”里选好例题，这里列出学生犯过的错。')) + mark(x, 'taught', '讲完了吗', '接着让学生当堂做几道题。', '讲完了'),
-  class(x) {
+  class(x, { W, d }) {
     const P = x.practice, low = P.students.filter(s => s.rate < MASTER - 1e-9).length;
-    return linker(x, 'class', '课堂练习') + (P.students.length ? `<section class="card"><h3>${P.students.length - low} 人过关，${low} 人需要帮</h3><div class="scroll"><table><thead><tr><th class="l">学生</th>${P.problems.map(p => `<th><a href="${link('contest', p.contest, 'code', p.label)}">${esc(p.label)}</a><small>${esc(p.title)}</small></th>`).join('')}<th>得分率</th></tr></thead><tbody>${P.students.map(s => `<tr><th>${who(s.id)}</th>${s.cells.map((v, i) => v === false ? '<td>–</td>' : v === null ? '<td class="hint">没有提交</td>' : cell(v, { href: v < 1 ? link('contest', P.problems[i].contest, 'code', P.problems[i].label, s.id) : '' })).join('')}<td><b class="${s.rate < MASTER - 1e-9 ? 'down' : ''}">${pc(s.rate)}</b></td></tr>`).join('')}</tbody></table></div><p class="hint">得分低的排在前面。点没有满分的格子，讲评那份代码。</p></section>` : x.class.length ? nothing('这场练习里没有这个班的学生') : '') + mark(x, 'reviewed', '没过关的都讲到了吗', '接下来按课堂练习的结果分组布置课后练习。', '讲评完了');
+    const make = !x.class.length && canPick(W) && W.can.contest ? maker(`${route.group}/${x.id}/class`, W, { head: '课堂练习', hint: '学生当堂做，成绩取得后在下面关联。', title: `${x.topic}课堂练习`, start: `${x.day > R.today ? x.day : R.today}T14:00`, hours: 1, groups: [{ topic: x.topic, count: 2, ...near(d, -1, 0) }] }) : '';
+    return make + linker(x, 'class', make ? '关联已有的比赛' : '课堂练习') + (P.students.length ? `<section class="card"><h3>${P.students.length - low} 人过关，${low} 人需要帮</h3><div class="scroll"><table><thead><tr><th class="l">学生</th>${P.problems.map(p => `<th><a href="${link('contest', p.contest, 'code', p.label)}">${esc(p.label)}</a><small>${esc(p.title)}</small></th>`).join('')}<th>得分率</th></tr></thead><tbody>${P.students.map(s => `<tr><th>${who(s.id)}</th>${s.cells.map((v, i) => v === false ? '<td>–</td>' : v === null ? '<td class="hint">没有提交</td>' : cell(v, { href: v < 1 ? link('contest', P.problems[i].contest, 'code', P.problems[i].label, s.id) : '' })).join('')}<td><b class="${s.rate < MASTER - 1e-9 ? 'down' : ''}">${pc(s.rate)}</b></td></tr>`).join('')}</tbody></table></div><p class="hint">得分低的排在前面。点没有满分的格子，讲评那份代码。</p></section>` : x.class.length ? nothing('这场练习里没有这个班的学生') : '') + mark(x, 'reviewed', '没过关的都讲到了吗', '接下来按课堂练习的结果分组布置课后练习。', '讲评完了');
   },
-  home(x) {
-    const P = x.practice.students, lo = P.filter(s => s.rate < MASTER - 1e-9).map(s => s.id), hi = P.filter(s => s.rate >= MASTER - 1e-9).map(s => s.id), L = x.examples.filter(p => p.difficulty), d = L.length ? Math.round(L.reduce((a, p) => a + p.difficulty, 0) / L.length) : 0;
-    const part = (t, g, a, b) => { const c = `${x.topic} 3 道${d ? '，' + level(Math.max(1, a), Math.max(1, b)) : ''}`; return row(`<div style="flex:1 1 300px"><p><b>${t}</b>　<span class="hint">${g.length} 人，${esc(c)}</span></p><p style="margin-top:4px">${people(g) || '没有人'}</p></div><button class="btn" data-do="copy" data-text="${esc(c)}">复制选题条件</button>`) };
-    return (P.length ? `<section class="card"><h3>按课堂练习分两组</h3><ul class="rows">${part('巩固组', lo, d - 2, d - 1)}${part('提高组', hi, d, Math.min(10, d + 1))}</ul></section>` : nothing('还没有课堂练习的成绩', '关联课堂练习之后，这里按得分率 60% 分成两组。')) + mark(x, 'assigned', '课后练习布置好了吗', '在 OJ 上布置好之后标一下。', '标为已布置') + linker(x, 'home', '课后练习的成绩');
+  home(x, { W, d }) {
+    const P = x.practice.students, lo = P.filter(s => s.rate < MASTER - 1e-9).map(s => s.id), hi = P.filter(s => s.rate >= MASTER - 1e-9).map(s => s.id);
+    const ready = canPick(W) && P.length && !x.assigned;
+    const part = (t, g, a, b, k, i) => { const q = { topic: x.topic, count: 3, ...near(d, a, b) }; return row(`<div style="flex:1 1 300px"><p><b>${t}</b>　<span class="hint">${g.length} 人，${esc(cond(q))}</span></p><p style="margin-top:4px">${people(g) || '没有人'}</p>${k ? shown(k, i, W) : ''}</div>${k ? kitButtons(k, W, i) : `<button class="btn" data-do="copy" data-text="${esc(cond(q))}">复制选题条件</button>`}${k && k.flow && k.at === i ? `<div style="flex:1 0 100%">${flow(k)}</div>` : ''}`) };
+    const two = k => `<section class="card"><h3>按课堂练习分两组</h3>${k ? where(k, W) : ''}<ul class="rows">${part('巩固组', lo, -2, -1, k, 0)}${part('提高组', hi, 0, 1, k, 1)}</ul>${k || !W || x.assigned ? '' : nudge(W)}</section>`;
+    return (ready ? kit(`${route.group}/${x.id}/home`, k => { k.W = W; ensure(k, [[-2, -1], [0, 1]].map(r => ({ topic: x.topic, count: 3, ...near(d, ...r) }))); return two(k) }) : P.length ? two() : nothing('还没有课堂练习的成绩', '关联课堂练习之后，这里按得分率 60% 分成两组。')) + mark(x, 'assigned', '课后练习布置好了吗', '在 OJ 上布置好之后标一下。', '标为已布置') + linker(x, 'home', '课后练习的成绩');
   },
   check(x, { known, ok }) {
     const p = r => 4 + r * 92 + '%', bad = known.filter(s => !ok.includes(s)).map(s => s.id);
@@ -210,12 +216,12 @@ PAGES.problems = async () => {
   clearTimeout(poll);
   if (busy) poll = setTimeout(() => route.page === 'problems' && draw(true), 700);
   const log = j.lines.length && (busy || j.error) ? `<ul class="rows">${j.lines.slice(-6).map(t => row(esc(t))).join('')}</ul>` : '', fail = j.error && !busy ? `<p class="warnb" role="alert" style="white-space:pre-wrap">${esc(j.error)}</p>` : '';
-  if (!p.ready || busy && j.kind === 'install') return head(title, note) + `<section class="card"><h3>${busy ? '正在安装算砚' : p.version ? '算砚的版本太旧' : '还没有安装算砚'}</h3><p class="hint">算砚负责题目：出题、验题、造数据，以后还会从这里发布。装在你的用户文件夹里，不需要管理员权限，不改动电脑上的其他设置。没有 Node.js 时会一起下载，约 40 到 60 MB。</p>${log}${fail}${busy ? '' : `<div class="acts"><button class="btn go" data-do="install">${p.version ? '更新' : '一键安装'}</button></div>`}</section>`;
+  if (!p.ready || busy && j.kind === 'install') return head(title, note) + `<section class="card"><h3>${busy ? '正在安装算砚' : p.version ? '算砚的版本太旧' : '还没有安装算砚'}</h3><p class="hint">算砚负责题目：出题、验题、造数据、发布题目、创建比赛。装在你的用户文件夹里，不需要管理员权限，不改动电脑上的其他设置。没有 Node.js 时会一起下载，约 40 到 60 MB。</p>${log}${fail}${busy ? '' : `<div class="acts"><button class="btn go" data-do="install">${p.version ? '更新' : '一键安装'}</button></div>`}</section>`;
   if (!D.folder || route.args[0] === 'folder') return head(title, note) + `<section class="card"><h3>题目放在哪个文件夹</h3><p class="hint">写完整的位置。已经在用算砚的，写原来的题目文件夹。</p><form data-form="folder"><input type="text" name="path" value="${esc(D.folder)}" required placeholder="例如 D:\\题目" aria-label="题目文件夹" style="max-width:520px"><div class="set" style="margin-top:10px"><label><input type="checkbox" name="create">没有这个文件夹时新建</label></div><div class="acts"><button class="btn go">使用这个文件夹</button></div></form></section>`;
   if (busy || !D.page) return head(title, note) + `<section class="card"><h3>${busy ? '正在启动算砚' : '算砚 ' + esc(p.version)}</h3><p class="hint">题目文件夹：${esc(D.folder)}　<a href="${link('problems', 'folder')}">换一个</a></p>${fail}${busy ? '' : '<div class="acts"><button class="btn go" data-do="open-desk">打开</button></div>'}</section>`;
   const W = (await api('/api/weak' + query())).topics.filter(t => t.weak).slice(0, 5);
   const bar = `<div class="dk"><b>${G() ? esc(G().name) : '全体学生'}的弱点</b>${W.map(t => `<button class="chip" data-do="copy" data-text="${esc(t.topic)}" title="复制名称，到下面搜索">${esc(t.topic)} ${pc(t.rate)}</button>`).join('') || '<span class="hint">没有得分率低于 40% 的知识点</span>'}<span class="x"><a href="${link('problems', 'folder')}">换文件夹</a>　<button class="lk" data-do="install">更新算砚</button></span></div>`;
-  if (!D.page.embeds) return head(title, note) + bar + `<section class="card"><h3>这个版本的算砚不能嵌进来</h3><p class="hint">算砚 ${esc(p.version)} 要在新窗口里打开。以后的版本可以直接显示在这里。</p><div class="acts"><a class="btn go" href="${esc(D.page.url)}" target="_blank" rel="noopener">在新窗口打开算砚</a></div></section>`;
+  if (!D.page.embeds) return head(title, note) + bar + `<section class="card"><h3>这个版本的算砚不能嵌进来</h3><p class="hint">算砚 ${esc(p.version)} 要在新窗口里打开。更新到 0.10.0 或更高版本，就直接显示在这里。</p><div class="acts"><button class="btn go" data-do="install">更新</button><a class="btn" href="${esc(D.page.url)}" target="_blank" rel="noopener">在新窗口打开算砚</a></div></section>`;
   return { desk: bar, url: D.page.url };
 };
 // 让算砚跟着算迹的明暗和配色。消息的写法见算砚仓库的 docs/api.md
@@ -242,8 +248,8 @@ function showDesk(v) {
 
 // ── 设置 ──
 PAGES.setup = async () => {
-  const { makeup: m } = await api('/api/settings');
-  return head('设置', '') + `<section class="card"><h3>补课规则</h3><p class="hint">默认不用。打开之后，学生加入一个授课班时，列出加入以前讲过、他又没有达到的课。</p><form data-form="makeup"><div class="set" style="margin-top:10px"><label><input type="checkbox" name="on" ${m.on ? 'checked' : ''}>使用补课规则</label><label>得分率低于 <input type="number" name="line" min="1" max="100" value="${m.line}" style="width:76px;min-height:36px;padding:0 8px"> % 要补</label><label><input type="checkbox" name="other" ${m.other ? 'checked' : ''}>上课以前的比赛成绩也算</label></div><p class="hint" style="margin-top:8px">没有成绩的课也列为要补。</p><div class="acts"><button class="btn go">保存</button></div></form></section>`;
+  const [{ makeup: m }, W] = await Promise.all([api('/api/settings'), api('/api/works')]);
+  return head('设置', '') + parts(W) + `<section class="card"><h3>补课规则</h3><p class="hint">默认不用。打开之后，学生加入一个授课班时，列出加入以前讲过、他又没有达到的课。</p><form data-form="makeup"><div class="set" style="margin-top:10px"><label><input type="checkbox" name="on" ${m.on ? 'checked' : ''}>使用补课规则</label><label>得分率低于 <input type="number" name="line" min="1" max="100" value="${m.line}" style="width:76px;min-height:36px;padding:0 8px"> % 要补</label><label><input type="checkbox" name="other" ${m.other ? 'checked' : ''}>上课以前的比赛成绩也算</label></div><p class="hint" style="margin-top:8px">没有成绩的课也列为要补。</p><div class="acts"><button class="btn go">保存</button></div></form></section>`;
 };
 
 // ── 学生与班级 ──
@@ -376,13 +382,13 @@ async function topicPage(name) {
 PAGES.contests = async () => contests.length ? PAGES.contest(contests.at(-1).id) : head('比赛', '') + START;
 PAGES.contest = async (id, tab = 'scores', label = '', student = '') => {
   const g = G(), D = await api('/api/contest' + query({ id })), n = D.problems.filter(p => !p.ok).length, flow = g && g.kind !== 'teach' && D.students.length;
-  const r = flow ? (await api('/api/round' + query({ id }))).round : null;
+  const r = flow ? (await api('/api/round' + query({ id }))).round : null, W = r?.last && ['fix', 'retest'].includes(tab) ? await api('/api/works') : null;
   if (!['scores', 'topics', 'code'].includes(tab) && !r) tab = 'scores';
   const sub = `${begun(D.begin)}，${D.students.length} 人参加，${D.problems.length} 道题${D.mismatches ? `，和榜单核对有 ${D.mismatches} 格不一致` : ''}`;
   const tabs = r ? stepBar(r, g, tab === 'topics' ? 1 : TAB.indexOf(tab)) : `<div class="sg">${[['scores', '得分', `${D.students.length} 人`], ['topics', '知识点', n ? `${n} 道待确认` : '都确认了'], ['code', '代码和讲评', D.code ? '' : '没有代码']].map(([k, t, s]) => `<a href="${link('contest', id, k)}" ${k === tab ? 'aria-current="true"' : ''}><b>${t}</b><span>${s}</span></a>`).join('')}</div>`;
   const title = head(r && g.kind === 'prep' ? `第 ${r.no} 轮　${esc(D.title)}` : esc(D.title), sub) + tabs;
   const more = r && ['scores', 'topics'].includes(tab) ? `<p><a href="${link('contest', id, tab === 'topics' ? 'scores' : 'topics')}">${tab === 'topics' ? '看得分' : n ? `有 ${n} 道题的知识点要确认` : '看每道题的知识点'}</a></p>` : '';
-  return title + (tab === 'topics' ? topicForm(id, D) : tab === 'code' ? codePage(id, D, r, label, student) : tab === 'scores' ? scoreTable(id, D) : ROUND[tab](r, g)) + more;
+  return title + (tab === 'topics' ? topicForm(id, D) : tab === 'code' ? codePage(id, D, r, label, student) : tab === 'scores' ? scoreTable(id, D) : ROUND[tab](r, g, W)) + more;
 };
 const topicForm = (id, D) => `<section class="card"><div class="ch"><h3>每道题考什么</h3>${D.problems.some(p => !p.ok && p.topics.length) ? `<button class="btn go" data-do="confirm" data-id="${esc(id)}">全部确认</button>` : ''}</div><p class="hint">确认后才计入弱点。几个知识点用顿号隔开，难度 1–10，可以不填。</p><datalist id="topics">${D.names.map(t => `<option>${esc(t)}</option>`).join('')}</datalist>${D.problems.map(p => `<form class="tp" data-form="topics" data-id="${esc(id)}" data-label="${esc(p.label)}"><b>${esc(p.label)} ${esc(p.title)}</b><input type="text" name="topics" list="topics" required value="${esc(p.topics.join('、'))}" aria-label="${esc(p.label)} 的知识点" placeholder="例如 最短路"><input type="number" name="difficulty" min="1" max="10" value="${p.difficulty ?? ''}" aria-label="${esc(p.label)} 的难度" placeholder="难度"><button class="btn">${p.ok ? '保存' : '确认'}</button><span class="hint">${p.ok ? '<span class="tag up">已计入</span>' : ''} ${esc(p.source)}</span></form>`).join('')}</section>`;
 const scoreTable = (id, D) => (D.students.length ? `<section class="card"><div class="ch"><h3>每道题的得分率</h3>${SCALE}</div><div class="scroll"><table><thead><tr><th>名次</th><th class="l">学生</th>${D.problems.map(p => `<th>${esc(p.label)}<small>${esc(p.title)}</small></th>`).join('')}<th>合计</th></tr></thead><tbody>${D.students.map(s => `<tr><td>${s.rank}</td><th>${who(s.id)}</th>${s.cells.map(v => v === null ? '<td class="hint">没有提交</td>' : v === false ? '<td class="hint">还没评测</td>' : cell(v)).join('')}<td><b>${pc(s.rate)}</b></td></tr>`).join('')}<tr><td></td><th>全体平均</th>${D.problems.map(p => cell(p.average)).join('')}<td>${pc(D.average)}</td></tr></tbody></table></div></section>` : nothing(`比赛那天，${esc(G()?.name)}里没有人参加`, '班级统计只算比赛当天的成员。学生自己的成绩在学生页里都能看到。'));
@@ -395,20 +401,26 @@ const people = list => list.map(who).join('、');
 const ROUND = {
   train: (r, g) => !r.previous ? nothing('这是第一场，之前没有布置过训练', '先考一场摸底，才知道每名学生该练什么。') : !r.trained.length ? nothing(`${esc(r.previous.title)}之后没有布置过训练`, '在那一场的“补弱”里布置过，这里才有记录。') :
     `<section class="card"><h3>考前练了什么</h3><p class="hint">${esc(r.previous.title)}之后布置的，以及这场考到后的得分率。练习有没有做完，要到 OJ 上看。</p><div class="scroll"><table class="list"><thead><tr><th class="l">知识点</th><th class="l">学生和这场的得分率</th></tr></thead><tbody>${r.trained.map(f => `<tr><th>${esc(f.topic)}</th><td class="l wr">${f.after == null ? `${people(f.students)}　<span class="hint">这场没考到</span>` : f.students.map(s => `${who(s)} ${f.each[s] == null ? '没参加' : pc(f.each[s])}`).join('，')}</td></tr>`).join('')}</tbody></table></div></section>`,
-  fix(r, g) {
+  fix(r, g, W) {
+    if (W && canPick(W) && r.fixes.some(f => !f.assigned)) return kit(`${g.id}/${r.contest.id}/fix`, k => { k.W = W; const L = r.fixes.filter(f => !f.assigned); ensure(k, L.map(f => ({ topic: f.topic, min: f.from, max: f.to, count: 3 }))); return ROUND.fixes(r, g, W, k, f => L.indexOf(f)) });
+    return ROUND.fixes(r, g, W);
+  },
+  fixes(r, g, W, k, at) {
     const half = f => f.students.length >= g.students.length / 2, left = r.fixes.filter(f => !f.assigned);
     const say = f => `${f.topic} 3 道${f.to ? '，' + level(f.from, f.to) : ''}`;
-    const item = f => row(`<div style="flex:1 1 300px"><p><b>${esc(f.topic)}</b> <span class="hint">${level(f.from, f.to)}，${f.students.length} 人</span></p><p style="margin-top:4px">${people(f.students)}</p>${f.examples.length ? `<p class="hint" style="margin-top:4px">往届题目：${f.examples.map(x => `${esc(x.event)} ${esc(x.year)} ${esc(x.label)} ${esc(x.title)}（难度 ${x.difficulty}）`).join('，')}</p>` : ''}</div>${f.assigned ? `<span class="up">${ic('ok')} ${md(f.day)} 已布置</span><button class="lk" data-do="assign" data-id="${esc(r.contest.id)}" data-topic="${esc(f.topic)}" data-undo="1">取消</button>` : `<button class="btn" data-do="copy" data-text="${esc(say(f))}">复制选题条件</button><button class="btn go" data-do="assign" data-id="${esc(r.contest.id)}" data-topic="${esc(f.topic)}">标为已布置</button>`}`);
+    const item = f => row(`<div style="flex:1 1 300px"><p><b>${esc(f.topic)}</b> <span class="hint">${level(f.from, f.to)}，${f.students.length} 人</span></p><p style="margin-top:4px">${people(f.students)}</p>${f.examples.length ? `<p class="hint" style="margin-top:4px">往届题目：${f.examples.map(x => `${esc(x.event)} ${esc(x.year)} ${esc(x.label)} ${esc(x.title)}（难度 ${x.difficulty}）`).join('，')}</p>` : ''}${k && !f.assigned ? shown(k, at(f), W) : ''}</div>${f.assigned ? `<span class="up">${ic('ok')} ${md(f.day)} 已布置</span><button class="lk" data-do="assign" data-id="${esc(r.contest.id)}" data-topic="${esc(f.topic)}" data-undo="1">取消</button>` : `${k ? kitButtons(k, W, at(f)) : `<button class="btn" data-do="copy" data-text="${esc(say(f))}">复制选题条件</button>`}<button class="btn ${k ? '' : 'go'}" data-do="assign" data-id="${esc(r.contest.id)}" data-topic="${esc(f.topic)}">标为已布置</button>${k && k.flow && k.at === at(f) ? `<div style="flex:1 0 100%">${flow(k)}</div>` : ''}`}`);
     const block = (t, p, L) => L.length ? `<section class="card"><h3>${t}</h3><p class="hint">${p}</p><ul class="rows">${L.map(item).join('')}</ul></section>` : '';
     return (r.unconfirmed ? `<div class="next"><div><h3>还有 ${r.unconfirmed} 道题的知识点没确认</h3><p>先确认，分组才准。</p></div><a class="btn" href="${link('contest', r.contest.id, 'topics')}">去确认</a></div>` : '') +
+      (k ? `<section class="card">${where(k, W)}</section>` : '') +
       (left.length > 1 ? `<div class="next"><div><h3>还有 ${left.length} 组没布置</h3><p>在 OJ 上布置好之后，标一下，下一场比赛会看这些知识点补上没有。</p></div><button class="btn" data-do="assign" data-id="${esc(r.contest.id)}">全部标为已布置</button></div>` : '') +
       (r.fixes.length ? block('课上一起补', '至少一半学生都需要。', r.fixes.filter(half)) + block('分组补', '只有少数人需要，单独练。', r.fixes.filter(f => !half(f))) : nothing(r.last ? '没有要补的' : '这一场之后没有布置过练习', r.last ? '没有人有得分率低于 40%、至少考过 2 道题的知识点。' : '')) +
-      (r.last ? `<p class="hint">每名学生取最该补的两个知识点：${g.kind === 'prep' ? '有往届题目时按估计丢分多少，没有时按弱点' : '得分率低于 40%、至少考过 2 道题的'}。</p>` : '');
+      (r.last ? `<p class="hint">每名学生取最该补的两个知识点：${g.kind === 'prep' ? '有往届题目时按估计丢分多少，没有时按弱点' : '得分率低于 40%、至少考过 2 道题的'}。</p>${W && !k && left.length ? nudge(W) : ''}` : '');
   },
-  retest(r, g) {
+  retest(r, g, W) {
     if (r.last) {
-      const A = r.fixes.filter(f => f.assigned);
-      return `<section class="card"><div class="ch"><h3>下一场比赛：${md(r.next_day)}</h3><div class="set"><label>隔 <input type="number" min="1" max="90" value="${r.every}" data-change="every" style="width:72px;min-height:36px;padding:0 8px"> 天一场</label></div></div>${A.length ? `<p class="hint">要放进这些知识点，才知道补上没有。</p><ul class="rows">${A.map(f => row(`<b>${esc(f.topic)}</b><span class="hint">${level(f.from, f.to)}</span><span class="x hint">${f.students.length} 人补过</span>`)).join('')}</ul><div class="acts"><button class="btn" data-do="copy" data-text="${esc(A.map(f => `${f.topic}${f.to ? '，' + level(f.from, f.to) : ''}`).join('\n'))}">复制选题条件</button></div>` : `<p class="hint">还没有布置补弱练习。<a href="${link('contest', r.contest.id, 'fix')}">先去布置</a></p>`}<p class="hint" style="margin-top:8px">比赛在 OJ 上创建。考完用 connect 取得成绩，这里会自动出现结果。</p></section>`;
+      const A = r.fixes.filter(f => f.assigned), make = A.length && canPick(W) && W.can.contest;
+      if (make) return maker(`${g.id}/${r.contest.id}/retest`, W, { head: `下一场比赛：再测补过的知识点`, hint: '要放进这些知识点，才知道补上没有。', extra: '补过的学生', title: g.kind === 'prep' ? `第 ${r.no + 1} 轮模拟考` : `第 ${r.no + 1} 场训练赛`, start: `${r.next_day > R.today ? r.next_day : R.today}T14:00`, hours: 3, groups: A.map(f => ({ topic: f.topic, min: f.from, max: f.to, count: 1, note: people(f.students) })) }) + `<section class="card"><div class="set"><label>隔 <input type="number" min="1" max="90" value="${r.every}" data-change="every" style="width:72px;min-height:36px;padding:0 8px"> 天一场</label></div></section>`;
+      return `<section class="card"><div class="ch"><h3>下一场比赛：${md(r.next_day)}</h3><div class="set"><label>隔 <input type="number" min="1" max="90" value="${r.every}" data-change="every" style="width:72px;min-height:36px;padding:0 8px"> 天一场</label></div></div>${A.length ? `<p class="hint">要放进这些知识点，才知道补上没有。</p><ul class="rows">${A.map(f => row(`<b>${esc(f.topic)}</b><span class="hint">${level(f.from, f.to)}</span><span class="x hint">${f.students.length} 人补过</span>`)).join('')}</ul><div class="acts"><button class="btn" data-do="copy" data-text="${esc(A.map(f => `${f.topic}${f.to ? '，' + level(f.from, f.to) : ''}`).join('\n'))}">复制选题条件</button></div>` : `<p class="hint">还没有布置补弱练习。<a href="${link('contest', r.contest.id, 'fix')}">先去布置</a></p>`}<p class="hint" style="margin-top:8px">比赛在 OJ 上创建。考完用 connect 取得成绩，这里会自动出现结果。</p>${A.length ? nudge(W) : ''}</section>`;
     }
     const on = r.retest.filter(f => f.after != null), none = r.retest.filter(f => f.after == null), p = v => 4 + v * 92 + '%';
     if (!r.retest.length) return nothing('这一场之后没有布置过练习，没有可以比较的');
@@ -467,6 +479,7 @@ async function act(f) {
 const aims = async student => student ? (await api('/api/goals' + query({ student }))).chosen : (await api('/api/events')).goals[route.group] || [];
 const setAims = async (s, f) => { await api('/api/goals', { group: route.group, student: s, events: f(await aims(s)) }); draw(true) };
 const DO = {
+  ...WORK.do,
   again: () => draw(), all: () => { const g = G(), L = g ? g.students : R.students, on = L.every(s => pick.students.has(s)); L.forEach(s => pick.students[on ? 'delete' : 'add'](s)); draw(true) },
   join() { const to = route.group; Object.assign(pick, { to, leave: '', day: '', keep: true }); pick.students.clear(); location.hash = '#all/class' },
   adjust(d) { Object.assign(pick, { to: '', leave: null, day: '', keep: true }); pick.students.clear(); pick.students.add(d.s); location.hash = (G()?.students.includes(d.s) ? '#' + route.group : '#all') + '/class' },
@@ -490,6 +503,7 @@ const DO = {
   async confirm(d) { await api('/api/contest/topics', { contest: d.id, all: true }); draw(true) },
 };
 const CHANGE = {
+  ...WORK.change,
   group: t => switchGroup(t.value), names: t => { showNames = t.checked; draw(true) },
   leave: t => { pick.leave = t.value; if (pick.to === t.value || !t.value && pick.to === 'out') pick.to = ''; draw(true) }, to: t => { pick.to = t.value; draw(true) }, day: t => { if (t.value) { pick.day = t.value; draw(true) } },
   category: t => { find.category = t.value; $('found').innerHTML = eventRows(PAGES.events.data) }, archived: t => { find.archived = t.checked; $('found').innerHTML = eventRows(PAGES.events.data) },
@@ -499,6 +513,7 @@ const CHANGE = {
   'goal-add': (t, d) => t.value && setAims(d.s, L => [...L, t.value]), award: async (t, d) => { await api('/api/goals', { group: route.group, student: d.s, event: d.id, award: t.value }); draw(true) },
 };
 const FORM = {
+  ...WORK.form,
   async group(v) { const r = await api('/api/roster/group', v); location.hash = `#${r.group.id}/class` },
   async lessons(v) { await api('/api/lesson/add', { group: route.group, ...v }); go('home') },
   async lesson(v, d) { await api('/api/lesson/save', { group: route.group, id: d.id, fields: v }); say('已保存') },
