@@ -10,12 +10,13 @@ import secrets
 import sys
 import threading
 import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import claude_api, claude_cli
 from .claude_cli import ClaudeError
+from .local import LocalHandler
 from .review import ReviewError, prepare, review, verdict
 
 NAME = re.compile(r"(S\d+)-(\w+)-(\d+)\.(c|cpp)")
@@ -57,36 +58,8 @@ class Studio:
         return {"code": (self.folder / "code" / name).read_text("utf-8"), "text": ""}
 
     def handler(studio):
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *a):
-                pass
-
-            def send(self, body, kind="application/json", status=200):
-                body = body.encode() if isinstance(body, str) else json.dumps(body, ensure_ascii=False).encode()
-                self.send_response(status)
-                self.send_header("Content-Type", kind + "; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.common()
-                self.wfile.write(body)
-
-            def common(self):
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.send_header("Referrer-Policy", "no-referrer")
-                self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; "
-                                 "style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")
-                self.end_headers()
-
-            def allowed(self, page=False):
-                # 只认本机地址，防止别的网页借浏览器访问这里
-                port = self.server.server_address[1]
-                if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
-                    self.send("不允许", "text/plain", 403)
-                    return False
-                if not page and not secrets.compare_digest(self.headers.get("X-Token") or "", studio.token):
-                    self.send("页面已经过期，请刷新", "text/plain", 403)
-                    return False
-                return True
+        class Handler(LocalHandler):
+            token = studio.token
 
             def do_GET(self):
                 url = urlsplit(self.path)
@@ -109,13 +82,9 @@ class Studio:
             def do_POST(self):
                 if not self.allowed():
                     return
-                size = int(self.headers.get("Content-Length") or 0)
-                if size > 10000:
-                    return self.send("内容太长", "text/plain", 413)
-                try:
-                    body = json.loads(self.rfile.read(size))
-                except ValueError:
-                    return self.send("格式不对", "text/plain", 400)
+                body = self.body()
+                if body is None:
+                    return
                 if self.path == "/api/engine" and body.get("engine") in ("cli", "api"):
                     studio.engine = body["engine"]
                     studio.key = (body.get("key") or "").strip() or studio.key
