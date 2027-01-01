@@ -1,23 +1,27 @@
-"""平台的本机服务：各模块把自己的接口登记进来，页面只通过接口取数据。
+"""python -m algotrace web [data]：算迹的网页。只在本机 127.0.0.1 上打开，别的电脑打不开。
 
-页面还没有写，所以没有启动命令。加接口：
+页面在 pages/ 里，只通过接口取数据。各模块把自己的接口登记进来，现有的在 routes.py：
 
     @web.route("GET", "/api/某功能")
     def 某功能(query): ...      # GET 收到地址里的参数，POST 收到 JSON 对象；返回能转成 JSON 的值
 
 学生姓名只在 names=1 时返回，只在本机显示。
 """
+import argparse
 import secrets
 import threading
+import webbrowser
 from datetime import date
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
-from . import classroom
+from . import routes
 from .classroom import ClassroomError
 from .local import LocalHandler
-from .roster import KINDS, Roster
+
+PAGES = Path(__file__).with_name("pages")
+FILES = {"/": ("app.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
 
 
 class Web:
@@ -26,7 +30,7 @@ class Web:
         self.token = secrets.token_urlsafe(24)
         self.lock = threading.Lock()        # 读文件、改、写回要连着做完
         self.routes = {}
-        roster_routes(self)
+        routes.register(self)
 
     def route(self, method, path):
         def add(f):
@@ -39,6 +43,9 @@ class Web:
     def handler(web):
         class Handler(LocalHandler):
             token = web.token
+            limit = 200000
+            policy = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
+                      "frame-src http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
             def answer(self, method, value):
                 f = web.routes.get((method, urlsplit(self.path).path))
@@ -52,7 +59,11 @@ class Web:
                 self.send(result)
 
             def do_GET(self):
-                if self.allowed():
+                file = FILES.get(urlsplit(self.path).path)
+                if file:
+                    if self.allowed(True):
+                        self.send((PAGES / file[0]).read_text("utf-8").replace("/*TOKEN*/", web.token if file[0] == "app.html" else ""), file[1])
+                elif self.allowed():
                     self.answer("GET", dict(parse_qsl(urlsplit(self.path).query)))
 
             def do_POST(self):
@@ -68,55 +79,18 @@ class Web:
         return server
 
 
-def roster_routes(web):
-    root = web.root
-
-    def chosen(v):
-        """请求里的成员变动。学生必须是已有的编号。"""
-        students = v.get("students")
-        if not isinstance(students, list) or not all(isinstance(s, str) for s in students):
-            raise ClassroomError("没有选学生")
-        people = classroom.register(root)
-        for s in students:
-            people.find(s)
-        return students, v.get("day") or web.today(), v.get("to") or None, v.get("leave") or None
-
-    @web.route("GET", "/api/roster")
-    def show(query):
-        roster, people, today = Roster(root), classroom.register(root), web.today()
-        last = roster.changes[-1] if roster.changes else None
-        return {"today": today, "kinds": KINDS, "students": [p["id"] for p in people.list],
-                "names": classroom.names(root, people) if query.get("names") == "1" else {},
-                "groups": [{**g, "students": roster.at(g["id"], today)} for g in roster.groups],
-                "members": roster.history(), "undo": last and {"id": last["id"], "text": last["text"]}}
-
-    @web.route("POST", "/api/roster/group")
-    def group(v):
-        roster = Roster(root)
-        if v.get("remove"):
-            roster.remove_group(v.get("id"))
-            g = None
-        else:
-            g = roster.rename_group(v["id"], v.get("name")) if v.get("id") else roster.add_group(v.get("name"), v.get("kind"))
-        roster.save()
-        return {"group": g}
-
-    @web.route("POST", "/api/roster/plan")
-    def plan(v):
-        roster = Roster(root)
-        found = roster.plan(*chosen(v))
-        return {**found, "lines": roster.describe(found)}
-
-    @web.route("POST", "/api/roster/move")
-    def move(v):
-        roster = Roster(root)
-        change = roster.move(*chosen(v))
-        roster.save()
-        return {"change": change}
-
-    @web.route("POST", "/api/roster/undo")
-    def undo(v):
-        roster = Roster(root)
-        change = roster.undo(v.get("change"))
-        roster.save()
-        return {"change": change}
+def main(argv):
+    ap = argparse.ArgumentParser(prog="algotrace web", description="在浏览器里使用算迹，只有本机能打开")
+    ap.add_argument("root", nargs="?", default="data", help="connect 存放比赛的文件夹，默认 data")
+    ap.add_argument("--port", type=int, default=0, help="网页的端口，默认自动选择")
+    ap.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
+    args = ap.parse_args(argv)
+    server = Web(args.root).server(args.port)
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    print(f"算迹：{url}\n关掉这个窗口就结束。", flush=True)
+    if not args.no_open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass

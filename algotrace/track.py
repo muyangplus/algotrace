@@ -8,6 +8,7 @@ from pathlib import Path
 from . import claude_api, claude_cli, classroom, stats
 from .classroom import CLAUDE, ClassroomError, Topics
 from .claude_cli import ClaudeError
+from .events import Events
 from .roster import Roster
 
 TREND = {1: "，在进步", -1: "，在退步", 0: ""}
@@ -105,6 +106,9 @@ def main(argv):
             roster = Roster(root)
             if roster.merge(*args.same):
                 roster.save()
+            events = Events(root)
+            if events.merge(*args.same):
+                events.save()
             changed = True
         if args.set:
             name, _, label = args.set[0].rpartition("/")
