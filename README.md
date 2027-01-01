@@ -3,6 +3,7 @@
 <h1 align="center">算迹 AlgoTrace</h1>
 
 <p align="center">
+  <a href="https://github.com/muyangplus/algotrace/releases"><img src="https://img.shields.io/github/v/release/muyangplus/algotrace" alt="Release"></a>
   <a href="https://github.com/muyangplus/algotrace/actions/workflows/ci.yml"><img src="https://github.com/muyangplus/algotrace/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/muyangplus/algotrace" alt="License"></a>
   <a href="docs/installation.md"><img src="https://img.shields.io/badge/python-%3E%3D3.9-blue" alt="Python"></a>
