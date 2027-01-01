@@ -1,8 +1,11 @@
+<img src="docs/images/icon.svg" alt="算迹图标" width="72">
+
 # 算迹 AlgoTrace
 
 [![CI](https://github.com/muyangplus/algotrace/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/muyangplus/algotrace/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/muyangplus/algotrace)](LICENSE)
 [![Python](https://img.shields.io/badge/python-%3E%3D3.9-blue)](docs/installation.md)
+[![Last Commit](https://img.shields.io/github/last-commit/muyangplus/algotrace/main)](https://github.com/muyangplus/algotrace/commits/main)
 [![GitHub Stars](https://img.shields.io/github/stars/muyangplus/algotrace)](https://github.com/muyangplus/algotrace/stargazers)
 
 算迹 AlgoTrace，信息学竞赛的全流程跟踪教学平台：从每场比赛的成绩和提交出发，讲评代码，跟踪每名学生的成绩变化，分析他的弱点，帮助教师决定下一步教什么、练什么。
