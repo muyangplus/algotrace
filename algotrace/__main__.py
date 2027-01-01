@@ -7,13 +7,16 @@
    python -m algotrace algohone link|pick|sites|publish|contest <算砚的题目文件夹>
    python -m algotrace algogauge list|fetch <算衡网址>
    python -m algotrace plugins
+   python -m algotrace api <名称>          给其他程序调用，要求和回答都是 JSON
+   python -m algotrace token new|list|revoke
 """
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
-from . import algogauge, algohone, connect, hoj, plugins, roster, studio, track
+from . import algogauge, algohone, api, connect, hoj, plugins, roster, studio, track
 from .hydro_export import ExportError, read_export
 from .timeline import build
 
@@ -29,6 +32,12 @@ def main():
     for out in (sys.stdout, sys.stderr):
         if not out.isatty() and hasattr(out, "reconfigure"):
             out.reconfigure(encoding="utf-8")
+    if sys.argv[1:2] == ["api"]:
+        return api.main(sys.argv[2:], html)
+    if os.environ.get(api.VARIABLE):
+        sys.exit(f"[错误] 设置了 {api.VARIABLE}，只能使用 api 命令，不能使用其他命令。自己使用时请先去掉这个环境变量。")
+    if sys.argv[1:2] == ["token"]:
+        return api.token_main(sys.argv[2:])
     if sys.argv[1:2] == ["connect"]:
         return connect.main(sys.argv[2:], html)
     if sys.argv[1:2] == ["review"]:
