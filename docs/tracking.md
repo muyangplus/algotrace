@@ -4,6 +4,10 @@
 
 可以用[网页](web.md)查看，也可以用下面的命令。它已有自动测试，但还没有用多场真实比赛验证。
 
+![一名学生的成绩变化（模拟数据）](images/student.png)
+
+![全体学生每个知识点的得分率（模拟数据）](images/weakness.png)
+
 ## 查看
 
 先用 [`connect`](getting-data.md#登录-hoj) 取得几场比赛，再运行：
