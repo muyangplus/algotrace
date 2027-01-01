@@ -16,6 +16,7 @@ python -m algotrace track --student S3    # 一名学生：每场的得分率和
 | 选项 | 作用 |
 |---|---|
 | `--student <编号>` | 只看一名学生 |
+| `--group <名称>` | 只看一个[班级或分组](groups.md) |
 | `--contest <文件夹名>` | 只计入这场比赛，可以写几次 |
 | `--names` | 显示姓名，默认只显示编号 |
 
@@ -52,5 +53,6 @@ python -m algotrace track --student S3    # 一名学生：每场的得分率和
 
 | 位置 | 内容 |
 |---|---|
+| `data/roster.json` | [班级、分组和成员记录](groups.md) |
 | `data/topics.json` | 填写和确认过的知识点 |
 | `data/private/people.json` | 学生编号与账号的对应。**不要发给别人或模型** |
