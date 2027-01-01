@@ -105,7 +105,7 @@ function draw(){const out=$('out');out.replaceChildren();if(!R)return;
   for(const t of TITLES){const has=p[t]!=null;if(!has&&!(t==='反例'&&c))continue;
     const s=card(t==='一句话'?null:t,t==='一句话'?'lead':'');
     if(t==='反例'&&c){const g=el('div',null,'io');[['输入',c.input,''],['你的输出'+(c.status==='OK'?'':'（'+c.status+'）'),c.yours||'（没有输出）','no'],['正确输出',c.right,'yes']].forEach(([n,x,k])=>{const d=el('div',null,k);d.append(el('span',n),el('pre',x.trim()));g.append(d)});s.append(g)}
-    if(has)md(s,t==='错在哪里'?p[t].replace(/^.*错误行[：:].*\n?/m,''):p[t]);out.append(s)}
+    if(has)md(s,t==='错在哪里'?p[t].replace(/^[*\s]*错误(行|原因)[：:].*\n?/gm,''):p[t]);out.append(s)}
   if(R.verdict){const s=card(null,'teacher'),d=el('details');d.append(el('summary','给老师：怎样验证的'));md(d,R.verdict);
     if(R.seconds)d.append(el('p','用时：'+Object.entries(R.seconds).map(([k,v])=>k+' '+v+' 秒').join('，')));s.append(d);out.append(s)}}
 const STEPS=[['备题','备题'],['找到反例','找反例'],['讲完主要错误','思路和主要错误'],['讲解写完','反例讲解和改法'],['全部完成','验证改好的代码']];
