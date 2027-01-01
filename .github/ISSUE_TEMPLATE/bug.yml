@@ -30,7 +30,7 @@ body:
     id: environment
     attributes:
       label: 本机环境
-      description: 操作系统、Python 版本，以及算迹的提交编号（git rev-parse --short HEAD）。
+      description: 操作系统、Python 版本，以及算迹的版本（python -m algotrace --version）。
     validations:
       required: true
   - type: input

@@ -28,6 +28,7 @@ python tools/make_mock.py <文件夹>
 
 - bug 和建议提交到仓库的 issue，按模板填写。安全问题在仓库的 Security 页私下报告。
 - 改动从 `main` 新建分支，提 PR 到 `main`，说明怎样验证过、哪些没有验证。CI 在 Linux 和 Windows 上运行全部测试。
+- 使用者能察觉的改动，同时写进[更新日志](../CHANGELOG.md)的“未发布”，写法见[发版流程](releasing.md#更新日志)。
 - 贡献的内容按 [Apache License 2.0](../LICENSE) 授权。
 
 ## 文档
@@ -37,6 +38,9 @@ python tools/make_mock.py <文件夹>
 | 位置 | 内容 |
 |---|---|
 | `README.md` | 定位、各环节的进度、快速开始、文档入口、验证情况、与另外两个项目的分工、计划 |
+| `CHANGELOG.md` | 每个版本的改动和升级须知 |
+| `docs/installation.md` | 安装、更新、备份、卸载 |
+| `docs/releasing.md` | 版本号、更新日志的写法、发版步骤 |
 | `docs/getting-data.md` | 数据来源、权限、文件位置、身份信息 |
 | `docs/timeline.md` | 看图、核对、赛制与限制 |
 | `docs/review.md` | 备题、讲评、Claude、运行限制 |
@@ -52,7 +56,7 @@ python tools/make_mock.py <文件夹>
 
 - 界面、文档和命令输出使用[术语表](glossary.md)中的名称。要用新名称时，先加进术语表。
 - `docs/` 中的使用说明只写已经能用的功能，计划只写在首页的[计划](../README.md#计划)中。没有实测的写明没有实测。
-- 一项计划做完后，更新首页的进度表，从计划中删去，并补上使用说明。
+- 一项计划做完后，写进更新日志，更新首页的进度表，从计划中删去，并补上使用说明。
 - 在真实站点上验证过新的功能后，更新首页的[验证情况](../README.md#验证情况)。
 - 界面上的文字使用「」，引用原话使用“”。命令、路径和字段名使用反引号。
 - 新增文档时，在 [`docs/README.md`](README.md) 和仓库首页登记。
