@@ -21,14 +21,14 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from . import classroom, plans, problems, routes
+from . import classroom, plans, problems, publish, routes
 from .classroom import ClassroomError
 from .local import POLICY
 from .studio import ReviewHandler, Studio, Way
 
 REVIEW_POLICY = POLICY.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
 PAGES = Path(__file__).with_name("pages")
-FILES = {"/": ("app.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
+FILES = {"/": ("app.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/works.js": ("works.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
 
 
 class Web:
@@ -42,6 +42,8 @@ class Web:
         self.desk = problems.Desk(self.root, lambda: f"http://127.0.0.1:{self.port}")
         routes.register(self)
         problems.routes(self)
+        self.works = publish.Works(self)
+        publish.routes(self)
 
     def route(self, method, path, lock=True):
         """登记一个接口。lock=False 的不占用 web.lock，用在要等别的程序的接口上，免得其他页面跟着等；它读写数据文件时自己加锁。"""

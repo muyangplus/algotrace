@@ -1,6 +1,6 @@
 """题目页：安装算砚，启动它的面板，把它的页面嵌进算迹。出题、验题、造数据都在算砚自己的页面里做。
 
-data/problems.json   算砚的题目文件夹在哪里
+data/problems.json   算砚的题目文件夹在哪里，以及 publish.py 记住的设置
 
 安装和启动要花些时间，所以放在后台做，页面隔一会儿来问一次做到哪里。面板的网址带有令牌，只交给本机的页面，不写进文件或输出。
 """
@@ -14,15 +14,23 @@ from .classroom import ClassroomError, read
 class Desk:
     def __init__(self, root, origin=lambda: None):
         self.path, self.origin = Path(root) / "problems.json", origin
-        self.lock = threading.Lock()
+        self.lock, self.files, self.asking = threading.Lock(), threading.Lock(), threading.Lock()
         self.service, self.known, self.closed = None, None, False
         self.job = {"kind": None, "running": False, "lines": [], "error": ""}
 
+    def saved(self):
+        return read(self.path, {})
+
+    def keep(self, change):
+        """改记住的设置。change 收到现在的，返回新的。"""
+        from .connect import dump
+        with self.files:
+            dump(self.path, change(self.saved()))
+
     def folder(self):
-        return read(self.path, {}).get("folder") or ""
+        return self.saved().get("folder") or ""
 
     def choose(self, text, create=False):
-        from .connect import dump
         folder = Path(str(text or "").strip().strip('"'))
         if not str(text or "").strip() or not folder.is_absolute():
             raise ClassroomError("请填写完整的位置，例如 D:\\题目")
@@ -35,13 +43,13 @@ class Desk:
                 raise ClassroomError(f"不能新建 {folder}：{e.strerror}") from None
         if str(folder) != self.folder():
             self.stop()
-        dump(self.path, {"folder": str(folder)})
+        self.keep(lambda d: {**d, "folder": str(folder)})
 
     def about(self):
         """算砚装了没有。查一次要启动算砚，所以记住结果，装好以后再查。"""
-        if self.known is None:
-            self.known = next(p for p in plugins.status() if p["id"] == "algohone")
-        return {k: self.known[k] for k in ("ready", "version", "installable", "own", "help")}
+        with self.asking:       # 几个页面同时问时只查一次
+            known = self.known = self.known or next(p for p in plugins.status() if p["id"] == "algohone")
+        return {k: known[k] for k in ("ready", "version", "installable", "own", "help", "can")}
 
     def show(self, again=False):
         if again and not self.job["running"]:
@@ -101,21 +109,21 @@ class Desk:
 def routes(web):
     desk = web.desk
 
-    @web.route("GET", "/api/problems")
+    @web.route("GET", "/api/problems", lock=False)
     def show(query):
         return desk.show(query.get("again") == "1")
 
-    @web.route("POST", "/api/problems/install")
+    @web.route("POST", "/api/problems/install", lock=False)
     def install(v):
         desk.install()
         return {"ok": True}
 
-    @web.route("POST", "/api/problems/folder")
+    @web.route("POST", "/api/problems/folder", lock=False)
     def folder(v):
         desk.choose(v.get("path"), bool(v.get("create")))
         return {"ok": True}
 
-    @web.route("POST", "/api/problems/open")
+    @web.route("POST", "/api/problems/open", lock=False)
     def start(v):
         desk.open()
         return {"ok": True}
