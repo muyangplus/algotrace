@@ -146,14 +146,14 @@ def weak(contests, who=None, everybody=None):
     for entry in by_topic(contests, who):
         if not entry["weak"]:
             continue
-        lost, causes, done = {"没有提交": 0.0, "0 分": 0.0, "部分分": 0.0}, {}, 0
+        lost, causes, done = {"未提交": 0.0, "0 分": 0.0, "部分分": 0.0}, {}, 0
         for p in entry["problems"]:
             c = index[p["contest"]]
             for x in everyone(c) if who is None else [who]:
                 if p["label"] not in c["scores"][x]:
                     continue
                 v = c["scores"][x][p["label"]]
-                lost["没有提交" if v is None else "0 分" if v <= EPS else "部分分"] += 1 - (v or 0)
+                lost["未提交" if v is None else "0 分" if v <= EPS else "部分分"] += 1 - (v or 0)
                 note = c["reviews"].get((x, p["label"]))
                 if note:
                     done += 1

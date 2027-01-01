@@ -37,7 +37,7 @@ class LocalHandler(BaseHTTPRequestHandler):
             self.send("不允许", "text/plain", 403)
             return False
         if not page and not secrets.compare_digest((self.headers.get("X-Token") or "").encode(), self.token.encode()):
-            self.send("页面已经过期，请刷新", "text/plain", 403)
+            self.send("页面已过期，请刷新", "text/plain", 403)
             return False
         return True
 
@@ -46,9 +46,9 @@ class LocalHandler(BaseHTTPRequestHandler):
         size = self.headers.get("Content-Length") or "0"
         size = int(size) if size.isascii() and size.isdigit() else self.limit + 1
         if size > self.limit:
-            return self.send("内容太长", "text/plain", 413)
+            return self.send("内容过长", "text/plain", 413)
         try:
             value = json.loads(self.rfile.read(size))
         except ValueError:
             value = None
-        return value if isinstance(value, dict) else self.send("格式不对", "text/plain", 400)
+        return value if isinstance(value, dict) else self.send("请求格式不正确", "text/plain", 400)

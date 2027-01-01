@@ -1,4 +1,4 @@
-"""python -m algotrace api <名称> [--root data]：给其他程序调用，用法见 docs/api.md。
+"""python -m algotrace api <名称> [--root data]：供其他程序调用，用法见 docs/api.md。
 
 标准输入是一个 JSON 对象，标准输出是一行 JSON，格式与 algohone api 相同。
 环境变量 ALGOTRACE_API_TOKEN 是令牌，设置后只能做它允许的事；没有设置时不限制，和教师自己运行命令一样。
@@ -54,11 +54,11 @@ def read_request(text, fields, two_steps):
     except ValueError:
         given = None
     if not isinstance(given, dict):
-        raise usage("标准输入要是一个 JSON 对象")
+        raise usage("标准输入应为一个 JSON 对象")
     fields = {**fields, **({"confirm": (str, None)} if two_steps else {})}
     extra = set(given) - set(fields)
     if extra:
-        raise usage(f"不认识的字段：{'、'.join(sorted(extra))}")
+        raise usage(f"无法识别的字段：{'、'.join(sorted(extra))}")
     out = {}
     for name, (kind, default) in fields.items():
         value = given.get(name)
@@ -67,9 +67,9 @@ def read_request(text, fields, two_steps):
                 raise usage(f"缺少 {name}")
             out[name] = default
         elif not isinstance(value, kind) or isinstance(value, bool) and kind is not bool:
-            raise usage(f"{name} 的类型不对")
+            raise usage(f"{name} 的类型不正确")
         elif kind is list and not all(isinstance(x, str) for x in value):
-            raise usage(f"{name} 里只能是文字")
+            raise usage(f"{name} 中只能是文字")
         else:
             out[name] = value
     return out
@@ -84,7 +84,7 @@ def chosen(root, name):
             owner, known = classroom.register(root).owner, classroom.accounts(folder)
             trace = classroom.read(folder / "trace.json", trace)        # traces 里没有每次提交
             return trace, folder, {str(s["uid"]): owner[known.get(str(s["uid"]), (folder.name, str(s["uid"])))] for s in trace["students"]}
-    raise usage(f"没有比赛 {name}")
+    raise usage(f"未找到比赛 {name}")
 
 
 @operation("contests", "read_results")
@@ -120,7 +120,7 @@ def files(folder, who):
 def one_file(folder, name):
     path = folder / "code" / name
     if not FILE.fullmatch(name) or not path.is_file():
-        raise usage(f"没有代码 {name}")
+        raise usage(f"未找到代码 {name}")
     return path
 
 
@@ -142,14 +142,14 @@ def tracking(root, q, page):
     data = classroom.load(root, q["contests"])
     unknown = set(q["contests"] or []) - {c["id"] for c in data["contests"]}
     if unknown:
-        raise usage(f"没有比赛 {'、'.join(sorted(unknown))}，或它还没有成绩")
+        raise usage(f"未找到比赛 {'、'.join(sorted(unknown))}，或该比赛暂无成绩")
     found, people = data["contests"], data["people"]
     if q["group"]:
         roster = Roster(root)
         found, now = roster.limit(found, q["group"]), roster.at(q["group"], date.today().isoformat())
         people = [x for x in people if x in now]
     if q["student"] and q["student"] not in data["people"]:
-        raise usage(f"这些比赛里没有学生 {q['student']}")
+        raise usage(f"这些比赛中没有学生 {q['student']}")
     who, known = q["student"], stats.boards(found)
     return {"students": [{"id": x, **stats.track(found, x, known)} for x in ([who] if who else people)],
             "topics": stats.by_topic(found, who), "weak": stats.weak(found, who)}
@@ -241,7 +241,7 @@ def merge_students(root, q, page):
         for x in changed:
             x.save()
         return {}
-    return {"lines": [f"{q['other']} 的全部比赛、成员记录、目标和训练记录并给 {q['keep']}，编号 {q['other']} 不再使用"]}, run
+    return {"lines": [f"{q['other']} 的全部比赛、成员记录、目标和训练记录将并入 {q['keep']}，编号 {q['other']} 不再使用"]}, run
 
 
 # ── 知识点 ──
@@ -249,7 +249,7 @@ def merge_students(root, q, page):
 def one_problem(root, q):
     trace, folder, _ = chosen(root, q["contest"])
     if q["problem"] not in [p["label"] for p in trace["problems"]]:
-        raise usage(f"这场比赛没有题目 {q['problem']}")
+        raise usage(f"该比赛中没有题目 {q['problem']}")
     return Topics(root), folder
 
 
@@ -257,7 +257,7 @@ def one_problem(root, q):
 def set_topics(root, q, page):
     store, folder = one_problem(root, q)
     if not q["topics"]:
-        raise usage("topics 不能是空的")
+        raise usage("topics 不能为空")
     store.set(folder, q["problem"], q["topics"], q["difficulty"])
     store.save()
     return store.get(folder, q["problem"])
@@ -289,10 +289,10 @@ def fetch(root, q, page):
     """写了 contest 是算衡，url 是管理端的网址；没写是 HOJ，url 是比赛页面的网址。"""
     login = q["login"]
     if not all(isinstance(x, str) and x for x in login.values()) or set(login) not in ({"token"}, {"user", "password"}):
-        raise usage("login 要写 token，或者 user 和 password")
+        raise usage("login 应包含 token，或 user 和 password")
     if q["contest"] is not None:
         if "token" not in login or not re.fullmatch(r"[\x21-\x7e]+", login["token"]):
-            raise usage("算衡只能用令牌，里面不能有空格和中文")
+            raise usage("算衡仅支持令牌，令牌不能包含空格和中文")
         base = algogauge.address(q["url"])
         folder = algogauge.place(root, base, q["contest"], q["site"])
         client = algogauge.Client(base, login["token"])
@@ -303,7 +303,7 @@ def fetch(root, q, page):
         raise usage("site 只用于算衡")
     base, cid = parse_url(q["url"])
     if base.lower().startswith("http:") and urlsplit(base).hostname not in ("localhost", "127.0.0.1", "::1"):
-        raise usage("这个网址不是 https，密码会明文经过网络。请改用 https，或自己运行 connect 确认后取得。")
+        raise usage("该网址未使用 https，密码将以明文传输。请改用 https，或手动运行 connect 并确认后取得。")
     client = HojClient(base)
     try:
         client.use_token(login["token"]) if "token" in login else client.login(login["user"], login["password"])
@@ -339,10 +339,10 @@ def about(root, entry):
 
 def perform(root, name, text, entry, page, seen):
     if name != "info" and name not in OPERATIONS:
-        raise usage(f"没有接口 {name}")
+        raise usage(f"未找到接口 {name}")
     o = OPERATIONS.get(name, {"permission": None, "two_steps": False, "fields": {}})
     if entry and o["permission"] and o["permission"] not in entry["permissions"]:
-        raise Refused("forbidden", f"这枚令牌没有 {o['permission']} 权限")
+        raise Refused("forbidden", f"该令牌无 {o['permission']} 权限")
     q = read_request(text, o["fields"], o["two_steps"])
     seen.update(q)
     if name == "info":
@@ -363,7 +363,7 @@ def perform(root, name, text, entry, page, seen):
 
 class Changed(Refused):
     def __init__(self, shown):
-        super().__init__("changed", "确认码无效，或内容在预演之后有变化。没有执行，这是新的预演。")
+        super().__init__("changed", "确认码无效，或内容在预演之后有变化。未执行，以下为新的预演。")
         self.shown = shown
 
 
@@ -372,7 +372,7 @@ def call(root, name, text, token="", page=lambda trace: ""):
     root, entry, seen = Path(root), None, {}
     try:
         if not root.is_dir():
-            raise usage(f"没有文件夹 {root}")
+            raise usage(f"未找到文件夹 {root}")
         if token:
             entry = Tokens(root).check(token)
         answer = {"api": VERSION, "ok": True, "message": "", **perform(root, name, text, entry, page, seen)}
@@ -386,20 +386,20 @@ def call(root, name, text, token="", page=lambda trace: ""):
         try:
             record(root, entry, name if name in OPERATIONS or name == "info" else "?", seen, "ok" if answer["ok"] else answer["error"])
         except OSError as e:
-            print(f"写不了调用记录：{e}", file=sys.stderr)
+            print(f"无法写入调用记录：{e}", file=sys.stderr)
     return answer, 0 if answer["ok"] else 2 if answer["error"] == "usage" else 1
 
 
 def main(argv, page):
-    ap = argparse.ArgumentParser(prog="algotrace api", description="给其他程序调用，用法见 docs/api.md")
+    ap = argparse.ArgumentParser(prog="algotrace api", description="供其他程序调用，用法见 docs/api.md")
     ap.add_argument("name", help="接口名称，info 列出全部")
-    ap.add_argument("--root", default="data", help="存放比赛的文件夹，默认 data")
+    ap.add_argument("--root", default="data", help="数据文件夹，默认 data")
     args = ap.parse_args(argv)
     raw = b"" if sys.stdin.isatty() else sys.stdin.buffer.read(LIMIT + 1)
     try:
-        text = raw.decode("utf-8-sig") if len(raw) <= LIMIT else "太长"
+        text = raw.decode("utf-8-sig") if len(raw) <= LIMIT else "内容过长"
     except UnicodeDecodeError:
-        text = "编码不对"
+        text = "编码不正确"
     with contextlib.redirect_stdout(sys.stderr):        # 进度写到标准错误
         answer, code = call(args.root, args.name, text, os.environ.get(VARIABLE, ""), page)
     print(json.dumps(answer, ensure_ascii=False))
@@ -409,32 +409,32 @@ def main(argv, page):
 # ── 签发令牌 ──
 
 def ask_new(store):
-    name = input("给令牌起个名称，写明给谁用：")
+    name = input("令牌名称，注明使用方：")
     for i, (key, text) in enumerate(PERMISSIONS.items(), 1):
-        print(f"  {i}. {key}：{text}" + ("（会看到真实姓名，确有需要才选）" if key == "read_names" else ""))
-    picked = re.findall(r"\d+", input("选哪几项权限，写数字，用空格隔开："))
+        print(f"  {i}. {key}：{text}" + ("（可读取真实姓名，仅在必要时选择）" if key == "read_names" else ""))
+    picked = re.findall(r"\d+", input("请输入所需权限的序号，以空格分隔："))
     keys = list(PERMISSIONS)
     if not picked or not all(1 <= int(x) <= len(keys) for x in picked):
-        raise ClassroomError("没有选权限，或数字不对")
+        raise ClassroomError("未选择权限，或序号不正确")
     permissions = [keys[int(x) - 1] for x in picked]
     usual = WRITE_DAYS if writes(permissions) else DAYS
-    days = input(f"有效几天，直接回车是 {usual} 天，0 是不过期：").strip() or str(usual)
+    days = input(f"有效天数，默认 {usual} 天，0 表示不过期：").strip() or str(usual)
     if not days.isdigit():
-        raise ClassroomError("天数要是数字")
+        raise ClassroomError("天数应为数字")
     return store.issue(name, permissions, int(days) or None)
 
 
 def token_main(argv):
-    ap = argparse.ArgumentParser(prog="algotrace token", description="管理给其他程序用的令牌")
+    ap = argparse.ArgumentParser(prog="algotrace token", description="管理供其他程序使用的令牌")
     ap.add_argument("do", choices=("new", "list", "revoke"), help="new 签发，list 列出，revoke 撤销")
     ap.add_argument("id", nargs="?", type=int, help="要撤销的令牌编号")
-    ap.add_argument("--root", default="data", help="存放比赛的文件夹，默认 data")
+    ap.add_argument("--root", default="data", help="数据文件夹，默认 data")
     args = ap.parse_args(argv)
     root = Path(args.root)
     day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t))  # noqa: E731
     try:
         if not root.is_dir():
-            raise ClassroomError(f"没有文件夹 {root}，请先取得一场比赛。")
+            raise ClassroomError(f"未找到文件夹 {root}，请先取得一场比赛。")
         store = Tokens(root)
         if args.do == "list":
             for t in store.list:
@@ -442,20 +442,20 @@ def token_main(argv):
                     f"{day(t['expires'])} " + ("已过期" if t["expires"] <= time.time() else "到期"))
                 print(f"{t['id']}. {t['name']}，{state}：{'、'.join(t['permissions'])}")
             if not store.list:
-                print("还没有签发过令牌。")
+                print("暂无已签发的令牌。")
             return
         if not sys.stdin.isatty():
-            raise ClassroomError("签发和撤销令牌要由你自己在终端里操作。")
+            raise ClassroomError("签发和撤销令牌须由使用者在终端中操作。")
         if args.do == "revoke":
             if args.id is None:
-                raise ClassroomError("请写明编号，用 token list 查看")
+                raise ClassroomError("请指定令牌编号，可用 token list 查看")
             entry = store.revoke(args.id)
             store.save()
             print(f"已撤销「{entry['name']}」，立即生效。")
             return
         text, entry = ask_new(store)
         store.save()
-        print(f"\n{text}\n\n只显示这一次，请现在复制。对方把它放在环境变量 {VARIABLE} 里使用。")
+        print(f"\n{text}\n\n令牌仅显示一次，请立即复制。使用方应将其存放在环境变量 {VARIABLE} 中。")
         print("有效期：" + (f"到 {day(entry['expires'])}" if entry["expires"] else "不过期") + f"。撤销：token revoke {entry['id']}")
     except ClassroomError as e:
         sys.exit(f"[错误] {e}")

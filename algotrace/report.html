@@ -40,7 +40,7 @@ th,td{text-align:left;padding:7px 12px 7px 0;border-top:1px solid var(--line);fo
 <div class="bar"><label>学生<select id="who"></select></label><span class="total">总分 <b id="total"></b></span>
 <div class="key"><span><i style="background:var(--ac)"></i>AC</span><span><i style="background:var(--bad)"></i>WA / RE</span><span><i style="background:var(--lim)"></i>TLE / MLE / PA 等</span><span><i></i>CE / SE</span><span><i class="ring"></i>计入成绩</span><span><i class="open"></i>未评测</span></div></div>
 <div class="grid" id="charts"></div>
-<section class="table" style="margin-top:12px"><h2>提交明细</h2><table><thead><tr><th>题目<th>提交时间<th>开赛后<th>结果<th class="n">这份得分<th class="n">此时成绩<th>语言</tr></thead><tbody id="rows"></tbody></table></section>
+<section class="table" style="margin-top:12px"><h2>提交明细</h2><table><thead><tr><th>题目<th>提交时间<th>开赛后<th>结果<th class="n">本次得分<th class="n">当前成绩<th>语言</tr></thead><tbody id="rows"></tbody></table></section>
 </main>
 <script>{
 const D=/*DATA*/null;
@@ -80,7 +80,7 @@ function draw(box,svg,prob,rec){
   let at=-1,tip=box.querySelector('.tip');
   const show=i=>{at=i;tip?.remove();tip=null;cross.setAttribute('visibility',i<0?'hidden':'visible');if(i<0)return;
     const p=P[i];cross.setAttribute('x1',p.x);cross.setAttribute('x2',p.x);tip=el('div',null,'tip');
-    tip.append(el('strong',p.s.score==null?p.s.status:`${p.s.score} / ${prob.full}  ${p.s.status}`),el('div',`${clock(p.s.time,1)}，开赛后 ${since(p.s.time)}`),el('div',`第 ${i+1} 次提交，此时成绩 ${p.s.total}`));
+    tip.append(el('strong',p.s.score==null?p.s.status:`${p.s.score} / ${prob.full}  ${p.s.status}`),el('div',`${clock(p.s.time,1)}，开赛后 ${since(p.s.time)}`),el('div',`第 ${i+1} 次提交，当前成绩 ${p.s.total}`));
     if(i===rec.counted)tip.append(el('div','计入成绩'));box.append(tip);
     const sr=svg.getBoundingClientRect(),br=box.getBoundingClientRect(),o=sr.left-br.left;tip.style.left=Math.max(6,p.x>W*.55?o+p.x-14-tip.offsetWidth:o+p.x+14)+'px';tip.style.top=sr.top-br.top+T+'px'};
   svg.onpointermove=svg.onpointerdown=e=>{const x=e.clientX-svg.getBoundingClientRect().left;let b=0;P.forEach((p,i)=>{if(Math.abs(p.x-x)<Math.abs(P[b].x-x))b=i});show(b)};
@@ -94,7 +94,7 @@ function pick(s){
   for(const p of D.problems){
     const rec=s.problems[p.pid],box=el('section'),head=el('div',null,'head');
     head.append(el('h2',`${p.label}  ${p.title}`),el('span',rec?rec.submissions.length+' 次提交':'','sub'),el('b',rec?`${rec.score??"未评测"} / ${p.full}`:`— / ${p.full}`));box.append(head);$('charts').append(box);
-    if(!rec){box.append(el('div','没有提交','none'));continue}
+    if(!rec){box.append(el('div','未提交','none'));continue}
     const svg=document.createElementNS(NS,'svg');svg.setAttribute('role','img');svg.setAttribute('tabindex',0);svg.setAttribute('aria-label',`${p.title}，${rec.submissions.length} 次提交，成绩 ${rec.score}`);box.append(svg);
     redraw.push(()=>draw(box,svg,p,rec));
     rec.submissions.forEach((x,i)=>{const tr=el('tr');tr.append(el('td',p.label),el('td',clock(x.time,1)),el('td',since(x.time)),el('td',x.status+(i===rec.counted?'，计入成绩':'')),el('td',x.score??'—','n'),el('td',x.total,'n'),el('td',x.lang));$('rows').append(tr)});
@@ -103,7 +103,7 @@ function pick(s){
 }
 $('title').textContent=D.title;
 $('meta').textContent=`${new Date(D.begin*1e3).toLocaleDateString('zh-CN')} ${clock(D.begin)} 至 ${D.end-D.begin>86400?new Date(D.end*1e3).toLocaleDateString('zh-CN')+' ':''}${clock(D.end)}，${D.ruleText}`;
-for(const t of [D.note,...D.warnings,D.mismatches.length?`有 ${D.mismatches.length} 格与榜单对不上，请先核对。`:''])if(t)$('notes').append(el('p',t,'note'));
+for(const t of [D.note,...D.warnings,D.mismatches.length?`有 ${D.mismatches.length} 格与榜单不一致，请先核对。`:''])if(t)$('notes').append(el('p',t,'note'));
 D.students.forEach((s,i)=>{const o=el('option',`${s.name||'学生 '+s.uid}（${s.total} 分）`);o.value=i;$('who').append(o)});
 $('who').onchange=e=>pick(D.students[e.target.value]);
 

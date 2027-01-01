@@ -35,7 +35,7 @@ def pending(contests):
 
 def student_of(people, who):
     if who not in people:
-        raise ClassroomError("没有这名学生的成绩")
+        raise ClassroomError("未找到该学生的成绩")
     return who
 
 
@@ -46,7 +46,7 @@ def roster_routes(web):
         """请求里的成员变动。学生必须是已有的编号。"""
         students = v.get("students")
         if not isinstance(students, list) or not all(isinstance(s, str) for s in students):
-            raise ClassroomError("没有选学生")
+            raise ClassroomError("请选择学生")
         people = classroom.register(root)
         for s in students:
             people.find(s)
@@ -59,7 +59,7 @@ def roster_routes(web):
             return []
         contests = classroom.load(root)["contests"]
         lack = {s: lessons.lacking(store, roster, roster.group(to)["id"], contests, s, web.today()) for s in found["go"]}
-        return [f"{s} 要补 {len(x)} 节课：{'、'.join(dict.fromkeys(i['topic'] for i in x))}" for s, x in lack.items() if x]
+        return [f"{s} 待补课 {len(x)} 节：{'、'.join(dict.fromkeys(i['topic'] for i in x))}" for s, x in lack.items() if x]
 
     @web.route("GET", "/api/roster")
     def show(query):
@@ -144,7 +144,7 @@ def track_routes(web):
         name = query.get("name")
         entry = next((t for t in stats.by_topic(contests) if t["topic"] == name), None)
         if not entry:
-            raise ClassroomError("选中的比赛没有考过这个知识点，或者还没有确认")
+            raise ClassroomError("所选比赛未考查该知识点，或该知识点未确认")
         index = {c["id"]: c for c in contests}
         cells = {x: [index[p["contest"]]["scores"].get(x, {}).get(p["label"], False) for p in entry["problems"]] for x in people}
         each = {x: plans.topic_rate(contests, name, [x]) for x in people}
@@ -159,7 +159,7 @@ def track_routes(web):
         contests, _ = scope(web, query)
         c = next((c for c in contests if c["id"] == query.get("id")), None)
         if not c:
-            raise ClassroomError("没有这场比赛")
+            raise ClassroomError("未找到该比赛")
         people = stats.everyone(c)
         return {**head(c), "rule": c["rule"], "locked": c["locked"], "end": c["end"], "overall": {k: v for k, v in c.get("overall", {}).items() if k != "average"}, "problems": [{**p, "average": stats.mean(stats.rates(c, [p]))} for p in c["problems"]],
                 "average": stats.rate(c), "mismatches": c["mismatches"],
@@ -172,10 +172,10 @@ def track_routes(web):
     def topics(v):
         folder = web.root / str(v.get("contest"))
         if folder.name not in {c.name for _, c in classroom.traces(web.root)} or folder.parent != web.root:
-            raise ClassroomError("没有这场比赛")
+            raise ClassroomError("未找到该比赛")
         trace = next(t for t, f in classroom.traces(web.root) if f.name == folder.name)
         if trace.get("locked"):
-            raise ClassroomError("比赛结束后才能填写知识点")
+            raise ClassroomError("比赛结束后方可填写知识点")
         labels = [p["label"] for p in trace["problems"]]
         known = Topics(web.root)
         if v.get("all"):
@@ -183,7 +183,7 @@ def track_routes(web):
                 if known.get(folder, x)["topics"]:
                     known.confirm(folder, x)
         elif v.get("label") not in labels:
-            raise ClassroomError("没有这道题")
+            raise ClassroomError("未找到该题目")
         elif not isinstance(v.get("topics"), list) or not v["topics"]:
             raise ClassroomError("请填写知识点")
         else:
@@ -313,12 +313,12 @@ def round_routes(web):
         group, contests, people, aim = place(v)
         found = plans.look(root, group["id"], contests, people, aim, which)
         if which and not found:
-            raise ClassroomError(f"「{group['name']}」没有人参加这场比赛")
+            raise ClassroomError(f"「{group['name']}」无成员参加该比赛")
         return group, contests, found
 
     def known(found):
         if not found:
-            raise ClassroomError("这里还没有人参加过比赛")
+            raise ClassroomError("暂无成员参加过比赛")
         return found["contest"]["id"]
 
     @web.route("GET", "/api/round")
@@ -363,7 +363,7 @@ def round_routes(web):
         else:
             chosen = [f for f in found["fixes"] if not f["assigned"] and topic in (None, f["topic"])]
             if not chosen:
-                raise ClassroomError("没有要布置的")
+                raise ClassroomError("没有待布置的练习")
             store.assign(group["id"], at, chosen, web.today())
         store.save()
         return {"ok": True}
@@ -397,7 +397,7 @@ def lesson_routes(web):
     def place(v):
         group = Roster(root).group(v.get("group"))
         if group["kind"] != "teach":
-            raise ClassroomError(f"「{group['name']}」不是授课的班级")
+            raise ClassroomError(f"「{group['name']}」不是授课班级")
         return group
 
     @web.route("GET", "/api/lessons")
@@ -442,11 +442,11 @@ def lesson_routes(web):
         group, store = place(v), lessons.Lessons(root)
         fields = v.get("fields")
         if not isinstance(fields, dict):
-            raise ClassroomError("格式不对")
+            raise ClassroomError("请求格式不正确")
         ids = {f.name for _, f in classroom.traces(root)}
         for k in lessons.LINKS:
             if isinstance(fields.get(k), list) and not set(map(str, fields[k])) <= ids:
-                raise ClassroomError("没有这场比赛")
+                raise ClassroomError("未找到该比赛")
         store.change(group["id"], v.get("id"), fields)
         store.save()
         return {"ok": True}

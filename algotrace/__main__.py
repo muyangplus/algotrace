@@ -39,7 +39,7 @@ def main():
     if sys.argv[1:2] == ["api"]:
         return api.main(sys.argv[2:], html)
     if os.environ.get(api.VARIABLE):
-        sys.exit(f"[错误] 设置了 {api.VARIABLE}，只能使用 api 命令，不能使用其他命令。自己使用时请先去掉这个环境变量。")
+        sys.exit(f"[错误] 设置了 {api.VARIABLE}，仅能使用 api 命令。使用其他命令前，请先删除该环境变量。")
     if sys.argv[1:2] == ["token"]:
         return api.token_main(sys.argv[2:])
     if sys.argv[1:2] == ["connect"]:
@@ -64,7 +64,7 @@ def main():
                     "contest/<id>/scoreboard 的 JSON")
     ap.add_argument("--out", required=True)
     ap.add_argument("--html", help="同时写出图表网页")
-    ap.add_argument("--names", action="store_true", help="写入学生姓名（默认只写编号）")
+    ap.add_argument("--names", action="store_true", help="写入学生姓名，默认仅写入编号")
     ap.add_argument("--note", default="", help="显示在图表顶部的说明")
     args = ap.parse_args()
     try:
@@ -75,15 +75,15 @@ def main():
             subs, board, cells, notes = hoj.read(json.loads(Path(args.export).read_text("utf-8")))
             data, unknown = build(subs, board, args.names, cells, notes), []
         else:
-            sys.exit("[错误] Hydro 还需要榜单 JSON。")
+            sys.exit("[错误] Hydro 数据需要同时提供榜单 JSON。")
     except ExportError as e:
         sys.exit(f"[错误] {e}")
     except OSError as e:
-        sys.exit(f"[错误] 读不了 {e.filename}：{e.strerror}")
+        sys.exit(f"[错误] 无法读取 {e.filename}：{e.strerror}")
     except ValueError:
-        sys.exit("[错误] 榜单或比赛数据不是 JSON。没有权限或登录失效时，站点返回的是网页，请核对下载到的内容。")
+        sys.exit("[错误] 榜单或比赛数据不是 JSON。无权限或登录失效时，站点返回的是网页，请核对下载的内容。")
     if unknown:
-        data["warnings"].append(f"{len(unknown)} 个文件名不认识，已跳过。")
+        data["warnings"].append(f"{len(unknown)} 个文件的名称无法识别，已跳过。")
     Path(args.out).write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
     if args.html:
         Path(args.html).write_text(html(data, args.note), "utf-8")

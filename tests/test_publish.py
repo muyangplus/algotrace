@@ -143,8 +143,8 @@ class Publish(Server):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         url = f"http://127.0.0.1:{server.server_port}"
-        self.assertIn("还没有连接", self.run_job("gauge/exams"))
-        self.assertIn("令牌不对", self.run_job("gauge/connect", url=url, token="bad"))
+        self.assertIn("未连接", self.run_job("gauge/exams"))
+        self.assertIn("令牌无效", self.run_job("gauge/connect", url=url, token="bad"))
         self.assertIsNone(self.run_job("gauge/connect", url=url, token=TOKEN, name="school"))
         self.assertTrue(self.call("GET", "/api/works")[1]["gauge"]["connected"])
         self.assertNotIn(TOKEN, self.web.desk.path.read_text("utf-8"))
@@ -153,7 +153,7 @@ class Publish(Server):
         self.assertEqual(self.run_job("gauge/exams")[0]["folder"], "school-1")
         self.assertTrue((self.root / "school-1" / "report.html").exists())
         v = self.run_job("gauge/new", name="模拟考 1", key="k", **DAY)
-        self.assertEqual((v["warnings"], Fake.made), (["算衡里已经有同名的场次"], []))
+        self.assertEqual((v["warnings"], Fake.made), (["算衡中已有同名场次"], []))
         Fake.asks = [("code", "confirmation_required")]
         v = self.run_job("works/confirm", code=v["code"])
         self.assertEqual((v["state"], v["changed"], v["warnings"], Fake.made), ("preview", True, ["影响：1"], []))

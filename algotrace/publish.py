@@ -39,7 +39,7 @@ class Works:
     def start(self, work, writes=False):
         """放到后台做，页面用编号来问。writes 是会改动 OJ 或算衡的，以及取回成绩，一次只做一件。-> 编号"""
         if writes and not self.writing.acquire(blocking=False):
-            raise ClassroomError("上一件事还没有做完，请等一下。")
+            raise ClassroomError("上一项操作尚未完成，请稍候。")
         key, job = secrets.token_hex(8), {"running": True, "lines": [], "error": "", "result": None}
         with self.lock:
             self.jobs[key] = job
@@ -52,7 +52,7 @@ class Works:
             except ClassroomError as e:
                 job["error"] = str(e)
             except (KeyError, TypeError) as e:
-                job["error"] = f"看不懂对方的回答，可能是版本不同（{type(e).__name__} {e}）"
+                job["error"] = f"无法解析返回的数据，可能是版本不兼容（{type(e).__name__} {e}）"
             except Exception as e:      # 没料到的错误也要让页面知道
                 job["error"] = f"{type(e).__name__}：{e}"
             finally:
@@ -65,7 +65,7 @@ class Works:
     def job(self, key):
         found = self.jobs.get(key)
         if not found:
-            raise ClassroomError("没有这件事，可能是算迹重新打开过。发布过的请到 OJ 上看一下。")
+            raise ClassroomError("未找到该操作，算迹可能已重新启动。如已开始发布，请在 OJ 上核对结果。")
         return found
 
     # ── 记住的设置 ──
@@ -77,7 +77,7 @@ class Works:
     def folder(self):
         found = self.desk.folder()
         if not found:
-            raise ClassroomError("请先在“题目”页选题目文件夹")
+            raise ClassroomError("请先在「题目」页选择题目文件夹")
         return found
 
     def hone(self, name, request=None):
@@ -136,7 +136,7 @@ class Works:
         with self.lock:
             found = self.waiting.pop(code, None) if isinstance(code, str) else None
         if not found:
-            raise ClassroomError("这次预演已经不能用了，请重新预演。")
+            raise ClassroomError("该次预演已失效，请重新预演。")
         return found
 
     @staticmethod
@@ -167,16 +167,16 @@ class Works:
     def confirm(self, code):
         """教师点了确认。-> 编号"""
         if self.writing.locked():
-            raise ClassroomError("上一件事还没有做完，请等一下。")
+            raise ClassroomError("上一项操作尚未完成，请稍候。")
         what = self.take(code)
         if what["name"] == "gauge":
             return self.start(lambda say: self.create(what), True)
         if what["folder"] != self.desk.folder():
-            raise ClassroomError("换过题目文件夹，请重新预演。")
+            raise ClassroomError("题目文件夹已更换，请重新预演。")
         writes = {"confirm": what["confirm"], **({"accept": what["needs"]} if what["needs"] else {})}
 
         def work(say):
-            say("正在发布，请不要关掉算迹" if what["name"] == "publish" else "正在创建比赛，请不要关掉算迹")
+            say("正在发布，请勿关闭算迹" if what["name"] == "publish" else "正在创建比赛，请勿关闭算迹")
             done = self.ask(what["name"], what["request"], what["key"], writes)
             if done["state"] == "done" and what["name"] == "create-contest" and what["key"]:
                 q = what["request"]
@@ -199,7 +199,7 @@ class Works:
         if not token and (self.desk.saved().get("gauge") or {}).get("url") in (None, base):      # 环境变量里的令牌只给记住的那台
             token = os.environ.get("ALGOGAUGE_TOKEN", "")
         if not re.fullmatch(r"[\x21-\x7e]+", token):
-            raise ClassroomError("没有填写令牌，或令牌里有空格和中文。")
+            raise ClassroomError("请填写令牌。令牌不能包含空格和中文。")
         client = algogauge.Client(base, token)
         client.check()
         try:
@@ -214,7 +214,7 @@ class Works:
 
     def linked(self):
         if not self.client:
-            raise ClassroomError("还没有连接算衡，请先到“设置”里填写令牌。")
+            raise ClassroomError("未连接算衡，请先在「设置」中填写令牌。")
         return self.client
 
     def exams(self):
@@ -231,18 +231,18 @@ class Works:
         """新建场次的预演：先列出会建什么，不改动算衡。"""
         client, plan = self.linked(), algogauge.contest_plan(name, start, hours)
         if "manage_contests" not in self.allowed:
-            raise ClassroomError("这枚令牌没有新建场次的权限，请在算衡里签发带 manage_contests 的令牌，再到“设置”里重新连接。")
+            raise ClassroomError("该令牌无新建场次的权限。请在算衡中签发具有 manage_contests 权限的令牌，并在「设置」中重新连接。")
         same = any(c["name"] == plan["name"] for c in client.contests())
         return self.draft({"name": "gauge", "client": client, "plan": plan, "start": start, "hours": hours, "key": key, "confirm": None},
-                          ["算衡里已经有同名的场次"] if same else [])
+                          ["算衡中已有同名场次"] if same else [])
 
     def draft(self, what, warnings, changed=False):
-        return {"state": "preview", "title": what["plan"]["name"], "place": what["client"].base, "problems": [], "message": "新建后是筹备中，名单和考试机在算衡里设置。",
+        return {"state": "preview", "title": what["plan"]["name"], "place": what["client"].base, "problems": [], "message": "新建的场次处于筹备状态，名单和考试机请在算衡中设置。",
                 "warnings": warnings, "changed": changed, "code": self.remember(what)}
 
     def create(self, what):
         if what["client"] is not self.client:
-            raise ClassroomError("重新连接过算衡，请重新预演。")
+            raise ClassroomError("算衡已重新连接，请重新预演。")
         try:
             made = algogauge.create_contest(what["client"], what["plan"], what["confirm"])
         except algogauge.NeedConfirm as e:
@@ -269,7 +269,7 @@ class Works:
 def text(v, name):
     found = v.get(name)
     if found is not None and not isinstance(found, str):
-        raise ClassroomError("内容不对")
+        raise ClassroomError("请求格式不正确")
     return (found or "").strip()
 
 
@@ -286,7 +286,7 @@ def hours_of(v):
 def start_of(v):
     try:
         if datetime.strptime(text(v, "start"), "%Y-%m-%dT%H:%M") <= datetime.now():
-            raise ClassroomError("开始时间已经过了。")
+            raise ClassroomError("开始时间不能早于当前时间。")
     except ValueError:
         raise ClassroomError("请填写开始时间") from None
     return text(v, "start")
@@ -299,10 +299,10 @@ def groups_of(v):
             one = {"count": int(g["count"]), "tags": [str(g["topic"])]}
             one.update({k: int(g[k]) for k in ("min", "max") if g.get(k)})
         except (KeyError, TypeError, ValueError):
-            raise ClassroomError("选题条件不对") from None
+            raise ClassroomError("选题条件不正确") from None
         out.append(one)
     if not out:
-        raise ClassroomError("没有选题条件")
+        raise ClassroomError("请填写选题条件")
     return out
 
 
@@ -328,7 +328,7 @@ def routes(web):
     def target(v):
         site, where = text(v, "site"), text(v, "place")
         if not site:
-            raise ClassroomError("请选择发布到哪里")
+            raise ClassroomError("请选择发布位置")
         if not v.get("once"):
             web.desk.keep(lambda d: {**d, "site": site, "place": where})
         return {"connection": site, **({"place": spot(where)} if where else {}), **login_of(v)}
@@ -371,12 +371,12 @@ def routes(web):
         """预演发布。写 plan 时先把选好的题存成比赛计划。"""
         request, plan, problems = target(v), v.get("plan"), v.get("problems")
         if not isinstance(problems, list) or not problems or not all(isinstance(p, str) for p in problems):
-            raise ClassroomError("没有选中的题目")
+            raise ClassroomError("请选择题目")
 
         def work(say):
             if not plan:
                 return works.ask("publish", {**request, "problems": problems})
-            say("正在把选好的题存成算砚的比赛计划")
+            say("正在将所选题目保存为算砚的比赛计划")
             saved = works.plan(plan.get("title"), problems, plan.get("id"))
             return {**works.ask("publish", {**request, "contest": saved}), "plan": saved}
         return work

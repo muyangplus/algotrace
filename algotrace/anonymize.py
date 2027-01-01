@@ -34,7 +34,7 @@ def clean(code, ext, names=(), statement=""):
     """-> (清理后的代码, 拿不准的理由)。"""
     reasons = []
     if ext not in C_LIKE and ext != "py":
-        return code, ["不认识的语言"]
+        return code, ["无法识别的语言"]
     code = code.replace("\r\n", "\n")
     if ext == "cpp" and re.search(r'\b(?:u8|[uUL])?R"', code):
         reasons.append("有原始字符串")

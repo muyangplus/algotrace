@@ -40,7 +40,7 @@ class Lessons:
         for x in self.of(group):
             if x["id"] == lid:
                 return x
-        raise ClassroomError("没有这节课")
+        raise ClassroomError("未找到该课程")
 
     def order(self, group):
         self.groups[group].sort(key=lambda x: (x["day"], int(x["id"][1:])))
@@ -56,7 +56,7 @@ class Lessons:
             rows.append((day.isoformat(), self.topic((m[2] if m else raw).strip())))
             day += timedelta(days=every)
         if not rows:
-            raise ClassroomError("请填写每节课讲的知识点，一行一节")
+            raise ClassroomError("请填写每节课的知识点，每行一节")
         if len(self.of(group)) + len(rows) > MOST:
             raise ClassroomError(f"一个班最多 {MOST} 节课")
         for when, name in rows:
@@ -70,7 +70,7 @@ class Lessons:
     def topic(name):
         found = topic(name)
         if not found:
-            raise ClassroomError(f"不认识的知识点：{name}")
+            raise ClassroomError(f"无法识别的知识点：{name}")
         return found
 
     def change(self, group, lid, fields):
@@ -86,7 +86,7 @@ class Lessons:
                 new[k] = bool(v)
             elif k in LINKS or k == "examples":
                 if not isinstance(v, list) or not all(isinstance(i, str) for i in v):
-                    raise ClassroomError("格式不对")
+                    raise ClassroomError("请求格式不正确")
                 new[k] = list(dict.fromkeys(v))
         x.update(new)
         self.order(group)

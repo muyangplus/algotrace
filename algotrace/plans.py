@@ -36,7 +36,7 @@ class Plans:
     def set_every(self, group, days):
         days = number(days, "每轮的天数", 1, 90)
         if days is None:
-            raise ClassroomError("请填写每轮几天")
+            raise ClassroomError("请填写每轮的天数")
         self.of(group)["every"] = days
 
     def round(self, group, contest):
@@ -147,7 +147,7 @@ def look(root, group, contests, students, aim, which=None):
 
 def label_of(contest, label):
     if label not in {p["label"] for p in contest["problems"]}:
-        raise ClassroomError("没有这道题")
+        raise ClassroomError("未找到该题目")
     return label
 
 

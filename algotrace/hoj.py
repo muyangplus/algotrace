@@ -37,7 +37,7 @@ def read(data, now=None):
     else:
         rule = {"Recent": "oi", "Highest": "ioi"}.get(contest.get("oiRankScoreType"))
     if rule is None:
-        raise ExportError(f"不认识的 HOJ 计分方式 {contest.get('oiRankScoreType')}。")
+        raise ExportError(f"不支持的 HOJ 计分方式 {contest.get('oiRankScoreType')}。")
     problems = {p["displayId"]: i + 1 for i, p in enumerate(data["problems"])}
     # ACM 榜单的格式不同，还没有接核对
     ranked = {r["uid"] for r in data["rank"]}
@@ -61,11 +61,11 @@ def read(data, now=None):
     subs.sort(key=lambda s: (s.time, int(s.rid)))
     notes = []
     if gone:
-        notes.append(f"{gone} 份提交的题目已不在比赛中，没有计入。")
+        notes.append(f"{gone} 份提交的题目已不在比赛中，未计入。")
     if hidden:
-        notes.append(f"{len(hidden)} 个账号有提交但不在榜单上（比赛创建者或管理员），没有画出。")
+        notes.append(f"{len(hidden)} 个账号有提交但不在榜单中（比赛创建者或管理员），未列入图中。")
     if moment(contest["endTime"]) > (time.time() if now is None else now):
-        notes.append("比赛还没有结束，这里只是取数据那一刻的情况。")
+        notes.append("比赛未结束，当前数据为取得时的状态。")
     board = {
         "tdoc": {"title": contest.get("title"), "rule": rule, "pids": list(problems.values()),
                  "beginAt": colon(contest["startTime"]), "endAt": colon(contest["endTime"])},

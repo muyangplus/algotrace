@@ -47,7 +47,7 @@ class NeedConfirm(ClassroomError):
     """算衡要先给人看影响再确认。summary 是影响，code 是确认码，changed 表示上次的确认已经不算数。"""
 
     def __init__(self, details, changed):
-        super().__init__("算衡要求先确认。")
+        super().__init__("算衡要求确认后执行。")
         self.summary, self.code, self.changed = details.get("summary"), details.get("confirm"), changed
 
 
@@ -69,7 +69,7 @@ class Client:
         except error.HTTPError as e:
             raise self._explain(e) from None
         except (error.URLError, HTTPException, OSError, ValueError) as e:
-            raise ClassroomError(f"连不上算衡（{getattr(e, 'reason', None) or type(e).__name__}）。") from None
+            raise ClassroomError(f"无法连接算衡（{getattr(e, 'reason', None) or type(e).__name__}）。") from None
 
     def _post(self, path, body, confirm=None):
         """只发一次，不自动重试：断开时可能已经做成了。"""
@@ -81,8 +81,8 @@ class Client:
         except error.HTTPError as e:
             raise self._explain(e) from None
         except (error.URLError, HTTPException, OSError, ValueError) as e:
-            raise ClassroomError(f"和算衡的连接断开了（{getattr(e, 'reason', None) or type(e).__name__}），"
-                                 "可能已经做成。请先用 list 看一下，再决定要不要重来。") from None
+            raise ClassroomError(f"与算衡的连接已断开（{getattr(e, 'reason', None) or type(e).__name__}），"
+                                 "操作可能已经完成。请先用 list 核对，再决定是否重试。") from None
 
     @staticmethod
     def _explain(e):
@@ -96,12 +96,12 @@ class Client:
             return NeedConfirm(details, code == "confirmation_changed")
         if code == "gone":
             return FileNotFoundError()
-        text = {"access_token_invalid": "令牌不对，或已经撤销。请在算衡里重新签发。",
-                "access_token_expired": "令牌已经过期。请在算衡里重新签发。",
-                "access_token_scope": "这枚令牌不能用于这个场次。",
-                "forbidden": "这枚令牌没有需要的权限，或算衡的版本太旧。取成绩要 read_results，新建场次要 manage_contests。",
-                "unauthorized": "令牌不对。请填写算衡里签发的访问令牌。"}.get(code)
-        found = ClassroomError(text or f"算衡：{detail if isinstance(detail, str) else f'HTTP {e.code}，网址可能不对，要填管理端口的网址'}")
+        text = {"access_token_invalid": "令牌无效或已撤销。请在算衡中重新签发。",
+                "access_token_expired": "令牌已过期。请在算衡中重新签发。",
+                "access_token_scope": "该令牌不适用于此场次。",
+                "forbidden": "该令牌缺少所需权限，或算衡版本过低。取得成绩需要 read_results，新建场次需要 manage_contests。",
+                "unauthorized": "令牌无效。请填写由算衡签发的访问令牌。"}.get(code)
+        found = ClassroomError(text or f"算衡：{detail if isinstance(detail, str) else f'HTTP {e.code}，网址可能不正确，请填写管理端的网址'}")
         found.status = e.code
         return found
 
@@ -109,7 +109,7 @@ class Client:
         try:
             return json.loads(self._get(path, **params))
         except ValueError:
-            raise ClassroomError("返回的不是算衡的数据，请检查网址，要填管理端口的网址。") from None
+            raise ClassroomError("返回的不是算衡的数据。请检查网址，应填写管理端的网址。") from None
 
     def _all(self, path, **params):
         items = []
@@ -123,7 +123,7 @@ class Client:
         """算衡能不能用令牌。-> 版本号"""
         found = self._json("/healthz")
         if not isinstance(found, dict) or "integration_api" not in found:
-            raise ClassroomError("这台算衡的版本太旧，还不能用令牌。请先更新算衡。")
+            raise ClassroomError("算衡版本过低，不支持令牌。请先更新算衡。")
         return found.get("version")
 
     def about(self):
@@ -132,7 +132,7 @@ class Client:
             return self._json("/api/v1/admin/access-tokens/self")
         except ClassroomError as e:
             if getattr(e, "status", None) in (403, 404, 405):
-                raise ClassroomError("这个版本的算衡还不能用令牌新建场次，要 0.16.0 或更高版本。") from None
+                raise ClassroomError("当前版本的算衡不支持用令牌新建场次，需要 0.16.0 或更高版本。") from None
             raise
 
     def contests(self):
@@ -144,7 +144,7 @@ class Client:
             for c in self._all("/api/v1/admin/contests", archived=archived):
                 if c["id"] == cid:
                     return c
-        raise ClassroomError(f"没有场次 {cid}，或这枚令牌不能用于它。用 list 查看可用的场次。")
+        raise ClassroomError(f"未找到场次 {cid}，或该令牌不适用于此场次。请用 list 查看可用场次。")
 
     def scores(self, cid):
         return self._json(f"/api/v1/admin/contests/{cid}/scores")
@@ -185,13 +185,13 @@ def contest_plan(name, start, hours):
     """-> 新建场次的内容。start 是这台电脑的时间，例如 2027-03-01T08:30。"""
     name = " ".join(str(name or "").split())
     if not name or len(name) > 200:
-        raise ClassroomError("场次名称要有 1 到 200 个字")
+        raise ClassroomError("场次名称应为 1 到 200 个字")
     try:
         begin = datetime.strptime(str(start), "%Y-%m-%dT%H:%M")
     except ValueError:
-        raise ClassroomError("开始时间请写成 2027-03-01T08:30") from None
+        raise ClassroomError("开始时间格式应为 2027-03-01T08:30") from None
     if begin <= datetime.now():
-        raise ClassroomError("开始时间已经过了。")
+        raise ClassroomError("开始时间不能早于当前时间。")
     if not 0 < hours <= 240:
         raise ClassroomError("时长应大于 0，最多 240 小时")
     begin = begin.astimezone(timezone.utc)
@@ -209,19 +209,19 @@ def create_contest(client, plan, confirm=None):
         raise
     except ClassroomError as e:
         if getattr(e, "status", None) == 409:
-            raise ClassroomError("算衡里已经有同名、同时间的场次了，没有再建。") from None
+            raise ClassroomError("算衡中已有名称和时间相同的场次，未重复新建。") from None
         raise
 
 
 def new(client, name, start, hours, ask):
     plan = contest_plan(name, start, hours)
     if "manage_contests" not in client.about()["permissions"]:
-        raise ClassroomError("这枚令牌没有新建场次的权限，请在算衡里签发带 manage_contests 的令牌。")
-    print(f"要在算衡（{client.base}）新建场次「{plan['name']}」：{start.replace('T', ' ')} 开始，{hours:g} 小时，筹备中。")
+        raise ClassroomError("该令牌无新建场次的权限。请在算衡中签发具有 manage_contests 权限的令牌。")
+    print(f"将在算衡（{client.base}）新建场次「{plan['name']}」：{start.replace('T', ' ')} 开始，{hours:g} 小时，状态为筹备中。")
     if any(c["name"] == plan["name"] for c in client.contests()):
-        print("注意：算衡里已经有同名的场次。")
-    if not ask("现在新建吗？"):
-        print("已取消，没有新建。")
+        print("注意：算衡中已有同名场次。")
+    if not ask("是否新建？"):
+        print("已取消，未新建。")
         return None
     code = None
     while True:
@@ -229,14 +229,14 @@ def new(client, name, start, hours, ask):
             made = create_contest(client, plan, code)
             break
         except NeedConfirm as e:
-            print("情况有变化，请重新看一遍：" if e.changed else "算衡要求确认：")
+            print("内容有变化，请重新核对：" if e.changed else "算衡要求确认：")
             print("\n".join("  " + x for x in summary_lines(e.summary)))
-            if not ask("仍然继续吗？"):
-                print("已取消，没有新建。")
+            if not ask("是否继续？"):
+                print("已取消，未新建。")
                 return None
             code = e.code
-    print(f"已新建场次 {made['id']}。名单、题目和考试机请在算衡里设置，也可以用算砚把题目发布进去。")
-    print(f"考完后取回成绩：python -m algotrace algogauge fetch {client.base} {made['id']}")
+    print(f"已新建场次 {made['id']}。名单、题目和考试机请在算衡中设置，题目也可以由算砚发布。")
+    print(f"考试结束后取得成绩：python -m algotrace algogauge fetch {client.base} {made['id']}")
     return made
 
 
@@ -307,7 +307,7 @@ def sync(client, cid, folder, page, root, say=print):
     add, every = numbering(people, root, classroom.site(folder))
     account, clash = keys(root, folder, rows)
     if clash:
-        say(f"注意：{len(clash)} 个考号在别的场次里是另一个姓名，按不同的学生处理。确实是同一人时用 track --same 合并。")
+        say(f"注意：{len(clash)} 个考号在其他场次中对应不同姓名，按不同学生处理。确认为同一名学生时，请用 track --same 合并。")
 
     columns = [c["ident"] for c in table["columns"]]
     fulls = {c: max([x["max_score"] for r in rows for x in r["cells"] if x["problem"] == c and x.get("max_score")], default=100)
@@ -334,7 +334,7 @@ def sync(client, cid, folder, page, root, say=print):
             waiting += cell.get("score") is None
             checked += same is not None
             if same is False:
-                mismatches.append({"uid": who, "pid": pids[c], "why": "得分与成绩表不同"})
+                mismatches.append({"uid": who, "pid": pids[c], "why": "得分与成绩表不一致"})
             for k, (v, s) in enumerate(zip(mine, by[str(pids[c])]["submissions"]), 1):
                 score = by[str(pids[c])]["score"] if v.get("in_matrix") else s["score"]
                 sub = {"uid": who, "submitId": v["id"], "displayId": c, "submitTime": v["received_at"],
@@ -346,7 +346,7 @@ def sync(client, cid, folder, page, root, say=print):
         students.append({"uid": who, "name": None, "problems": by,
                          "total": number(round(sum(p["score"] or 0 for p in by.values()), 4))})
     if not students:
-        raise ClassroomError("这个场次还没有成绩，也没有收到代码。")
+        raise ClassroomError("该场次暂无成绩和代码。")
     dump(private / "names.json", people)
     every.save()
 
@@ -355,11 +355,11 @@ def sync(client, cid, folder, page, root, say=print):
     end = timestamp(info["ends_at"]) if info.get("ends_at") else max([begin + 60, *times])
     warnings = []
     if info["status"] in ("draft", "running", "frozen"):
-        warnings.append("考试还没有结束，这里只是取数据那一刻的情况。")
+        warnings.append("考试未结束，当前数据为取得时的状态。")
     if waiting:
-        warnings.append(f"{waiting} 份代码还没有分数，没有计入成绩跟踪。在算衡里评测后请再取一次。")
+        warnings.append(f"{waiting} 份代码未评测，未计入成绩跟踪。在算衡中评测后，请重新取得。")
     if stray:
-        warnings.append(f"{stray} 个版本归不到任何题目，没有画出。")
+        warnings.append(f"{stray} 个版本无对应题目，未列入图中。")
     trace = {
         "title": info["name"], "rule": "exam", "ruleText": "考试：以算衡的成绩表为准", "begin": begin, "end": end,
         "problems": [{"pid": pids[c["ident"]], "label": c["ident"], "title": c.get("title") or c["ident"],
@@ -390,7 +390,7 @@ def sync(client, cid, folder, page, root, say=print):
     try:
         for i, (v, sub, file) in enumerate(todo, 1):
             if i % 20 == 1:
-                say(f"取代码 {i}/{len(todo)}")
+                say(f"正在取得代码 {i}/{len(todo)}")
             raw = client.code(cid, v["id"])
             if raw is None or len(raw) > MAX_CODE or hashlib.sha256(raw).hexdigest() != v["sha256"]:
                 lost += 1
@@ -399,7 +399,7 @@ def sync(client, cid, folder, page, root, say=print):
             path = folder / "problems" / f"{classroom.safe(sub['displayId'])}.md"
             statement = path.read_text("utf-8") if path.exists() else ""
             if text is None:
-                text, reasons = raw.decode("utf-8", "replace"), ["认不出文字编码"]
+                text, reasons = raw.decode("utf-8", "replace"), ["无法识别文字编码"]
             else:
                 text, reasons = clean(text, Path(file).suffix[1:], names, statement)
             dump((private / "check" if reasons else folder / "code") / file, text)
@@ -410,12 +410,12 @@ def sync(client, cid, folder, page, root, say=print):
         save()
     say(f"新取得 {len(new)} 份代码")
     if held:
-        say(f"注意：{len(held)} 份代码拿不准有没有身份信息，放在 private/check 里，请你看过再决定：{'、'.join(held)}")
+        say(f"注意：{len(held)} 份代码可能含有身份信息，已存放在 private/check 中，请人工核对：{'、'.join(held)}")
     if lost:
-        say(f"注意：{lost} 份代码取不到或内容不完整，没有保存。")
+        say(f"注意：{lost} 份代码取得失败或内容不完整，未保存。")
     missing = [p["label"] for p in trace["problems"] if not (folder / "problems" / f"{classroom.safe(p['label'])}.md").exists()]
     if missing:
-        say(f"讲评需要题面。请把 {'、'.join(missing)} 的题面存成 {folder / 'problems'} 里的 题号.md")
+        say(f"讲评需要题面。请将 {'、'.join(missing)} 的题面保存到 {folder / 'problems'}，文件名为 题号.md")
     return {"new": new, "held": held, "lost": lost, "trace": trace}
 
 
@@ -432,21 +432,21 @@ def token():
     except EOFError:
         found = ""
     if not found or not re.fullmatch(r"[\x21-\x7e]+", found):
-        raise ClassroomError("没有输入令牌，或令牌里有空格和中文。")
+        raise ClassroomError("请输入令牌。令牌不能包含空格和中文。")
     return found
 
 
 def main(argv, page):
-    ap = argparse.ArgumentParser(prog="algotrace algogauge", description="用令牌从算衡取回考试的成绩和代码，新建场次")
+    ap = argparse.ArgumentParser(prog="algotrace algogauge", description="使用令牌从算衡取得考试的成绩和代码，新建场次")
     sub = ap.add_subparsers(dest="action", required=True)
-    for name, text in (("list", "列出令牌可以使用的场次"), ("fetch", "取回一场考试的成绩和代码"),
-                       ("new", "在算衡里新建一个场次")):
+    for name, text in (("list", "列出令牌可用的场次"), ("fetch", "取得一场考试的成绩和代码"),
+                       ("new", "在算衡中新建场次")):
         s = sub.add_parser(name, help=text, description=text)
         s.add_argument("url", help="算衡管理端的网址，例如 http://10.0.0.5:8000")
     s = sub.choices["fetch"]
     s.add_argument("contest", type=int, help="场次编号，用 list 查看")
-    s.add_argument("--out", default="data", help="存放的文件夹，默认 data")
-    s.add_argument("--site", help="给这台算衡起一个固定的名称，例如 school。网址会变时使用，同名的各场才能对应到同一名学生")
+    s.add_argument("--out", default="data", help="数据文件夹，默认 data")
+    s.add_argument("--site", help="该算衡的固定名称，例如 school。网址可能变化时使用，以便在各场次间对应同一名学生")
     s = sub.choices["new"]
     s.add_argument("name", help="场次名称")
     s.add_argument("--start", required=True, help="开始时间，例如 2027-03-01T08:30")
@@ -455,7 +455,7 @@ def main(argv, page):
     try:
         base = address(args.url)
         if base.startswith("http:") and parse.urlsplit(base).hostname not in ("localhost", "127.0.0.1", "::1"):
-            print("注意：这个网址不是 https，令牌会明文经过网络。请只在考场内网或其他可信的网络里使用。")
+            print("注意：该网址未使用 https，令牌将以明文传输。请仅在考场内网或其他可信网络中使用。")
         folder = place(args.out, base, args.contest, args.site) if args.action == "fetch" else None
         client = Client(base, token())
         client.check()
@@ -465,7 +465,7 @@ def main(argv, page):
                 print(f"{c['id']}：{c['name']}，{STATUS.get(c['status'], c['status'])}"
                       + (f"，{time.strftime('%Y-%m-%d %H:%M', time.localtime(timestamp(c['starts_at'])))} 开始" if c.get("starts_at") else ""))
             if not found:
-                print("这枚令牌没有可以使用的场次。")
+                print("该令牌无可用场次。")
             return
         if args.action == "new":
             new(client, args.name, args.start, args.hours, confirmed)
@@ -476,6 +476,6 @@ def main(argv, page):
     except ClassroomError as e:
         sys.exit(f"[错误] {e}")
     except (KeyError, TypeError) as e:
-        sys.exit(f"[错误] 看不懂算衡的回答，可能是版本不同（{type(e).__name__} {e}）")
+        sys.exit(f"[错误] 无法解析算衡返回的数据，可能是版本不兼容（{type(e).__name__} {e}）")
     except KeyboardInterrupt:
-        print("\n已中断。再运行一次会接着取。")
+        print("\n已中断。重新运行可继续取得。")

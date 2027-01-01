@@ -102,11 +102,11 @@ def fetch(urls, say=None):
                         shown = got * 4 // total
                         say(f"  已下载 {shown * 25}%，共 {total / 1048576:.0f} MB")
                 if total and got != total:
-                    raise OSError("没有下载完整")
+                    raise OSError("下载不完整")
             return data.getvalue(), url
         except (OSError, HTTPException, ValueError) as e:
             why[url.split("/")[2]] = getattr(e, "reason", None) or e
-    raise ClassroomError("下载不了，请检查网络后重试，没有改动已经装好的内容。\n"
+    raise ClassroomError("下载失败，请检查网络后重试。已安装的内容未改动。\n"
                          + "\n".join(f"{k}：{v}" for k, v in why.items()))
 
 
@@ -119,7 +119,7 @@ def latest():
         if not re.fullmatch(r"\d+\.\d+\.\d+[-.\w]*", version) or not integrity.startswith("sha512-"):
             raise ValueError
     except (ValueError, KeyError, TypeError, AttributeError):
-        raise ClassroomError("看不懂 npm 返回的版本信息，请稍后再试。") from None
+        raise ClassroomError("无法解析 npm 返回的版本信息，请稍后再试。") from None
     name = PACKAGE.split("/")[1]
     return {"version": version, "integrity": integrity, "mirror": not url.startswith(REGISTRIES[0]),
             "urls": [f"{r}/{PACKAGE}/-/{name}-{version}.tgz" for r in REGISTRIES]}
@@ -133,7 +133,7 @@ def unpack(data, folder):
             if not m.isfile() or not parts:
                 continue
             if m.name.startswith("/") or any(p == ".." or "\\" in p or ":" in p for p in parts):
-                raise ClassroomError("安装包里有不该有的文件位置，没有安装。")
+                raise ClassroomError("安装包中含有异常的文件路径，已中止安装。")
             to = folder.joinpath(*parts)
             to.parent.mkdir(parents=True, exist_ok=True)
             to.write_bytes(tar.extractfile(m).read())
@@ -149,13 +149,13 @@ def get_node(folder, say):
     """下载官方的 Node.js，只留下 node 这一个程序和许可证。"""
     kind = node_kind()
     if kind not in NODE_FILES:
-        raise ClassroomError(f"没有适合这台电脑的 Node.js 安装包，请先从 https://nodejs.org 安装 Node.js {NODE_LEAST} 或更高版本。")
+        raise ClassroomError(f"没有适用于本机的 Node.js 安装包，请先从 https://nodejs.org 安装 Node.js {NODE_LEAST} 或更高版本。")
     suffix, digest = NODE_FILES[kind]
     name = f"node-{NODE}-{kind[0]}-{kind[1]}"
     say(f"下载 Node.js {NODE}")
     data, _ = fetch([f"{s}/{NODE}/{name}.{suffix}" for s in NODE_SITES], say)
     if hashlib.sha256(data).hexdigest() != digest:
-        raise ClassroomError("下载的 Node.js 与官方的校验值不同，没有安装。请换一个网络再试。")
+        raise ClassroomError("下载的 Node.js 与官方校验值不一致，已中止安装。请更换网络后重试。")
     inside = f"{name}/node.exe" if kind[0] == "win" else f"{name}/bin/node"
     folder.mkdir(parents=True)
     if suffix == "zip":
@@ -177,7 +177,7 @@ def place(made, to):
     try:
         os.replace(made, to)
     except OSError:
-        raise ClassroomError(f"不能写入 {to}。请先关掉正在使用的算砚页面，再试一次。") from None
+        raise ClassroomError(f"无法写入 {to}。请关闭正在使用的算砚页面后重试。") from None
 
 
 def install(say=print):
@@ -197,18 +197,18 @@ def install(say=print):
             get_node(tmp / "node", say)
             node = tmp / "node" / node_name()
             if not run([str(node), "--version"]):
-                raise ClassroomError("下载的 Node.js 在这台电脑上运行不了，没有安装。可能被安全软件拦截，或者系统太旧。")
-        say(f"下载算砚 {new['version']}" + ("，从国内镜像" if new["mirror"] else ""))
+                raise ClassroomError("下载的 Node.js 无法在本机运行，已中止安装。可能被安全软件拦截，或操作系统版本过低。")
+        say(f"下载算砚 {new['version']}" + ("，使用国内镜像" if new["mirror"] else ""))
         data, _ = fetch(new["urls"], say)
         if base64.b64encode(hashlib.sha512(data).digest()).decode() != new["integrity"][len("sha512-"):]:
-            raise ClassroomError("下载的算砚与 npm 给出的校验值不同，没有安装。请稍后再试。")
+            raise ClassroomError("下载的算砚与 npm 提供的校验值不一致，已中止安装。请稍后重试。")
         try:
             unpack(data, tmp / "app")
         except (tarfile.TarError, EOFError):
-            raise ClassroomError("算砚的安装包打不开，没有安装。请稍后再试。") from None
+            raise ClassroomError("无法打开算砚的安装包，已中止安装。请稍后重试。") from None
         say("试运行")
         if run([str(node) if own else shutil.which("node"), str(tmp / "app" / "lib" / "cli.js"), "--version"]) != new["version"]:
-            raise ClassroomError("装好的算砚运行不了，没有换上。")
+            raise ClassroomError("安装的算砚无法运行，已保留原有版本。")
         if (tmp / "node").exists():
             place(tmp / "node", base() / "node" / NODE)
         place(tmp / "app", base() / "algohone" / new["version"])
@@ -219,7 +219,7 @@ def install(say=print):
         for old in (base() / kind).glob("*"):
             if old.name != keep:
                 shutil.rmtree(old, ignore_errors=True)
-    say(f"算砚 {new['version']} 已经装好")
+    say(f"算砚 {new['version']} 安装完成")
     return new["version"]
 
 
@@ -238,7 +238,7 @@ def uninstall():
     except OSError:
         for p, away in gone:
             os.replace(away, p)
-        raise ClassroomError("算砚正在使用，没有卸载。请先关掉算砚的页面再试。") from None
+        raise ClassroomError("算砚正在使用，无法卸载。请关闭算砚页面后重试。") from None
     for _, away in gone:
         shutil.rmtree(away, ignore_errors=True) if away.is_dir() else away.unlink()
     return True

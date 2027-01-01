@@ -122,7 +122,7 @@ class Hoj(unittest.TestCase):
         data["submissions"].append({**data["submissions"][0], "submitId": 9, "displayId": "Z"})
         data["rank"][0]["submissionInfo"]["Z"] = 5
         subs, board, cells, notes = hoj.read(data)
-        self.assertEqual((len(build(subs, board, False, cells)["mismatches"]), notes[0]), (0, "1 份提交的题目已不在比赛中，没有计入。"))
+        self.assertEqual((len(build(subs, board, False, cells)["mismatches"]), notes[0]), (0, "1 份提交的题目已不在比赛中，未计入。"))
 
     def test_running_and_mismatch(self):
         data = self.data()

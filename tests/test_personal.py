@@ -183,7 +183,7 @@ class Take(Base):
         (folder / "code").mkdir()
         (folder / "code/S1-A-1.cpp").write_text(CODE, "utf-8")
         for f in (lambda: review.review(folder, "S1-A-1.cpp"), lambda: review.prepare(folder, "A")):
-            with self.assertRaisesRegex(review.ReviewError, "还没有结束"):
+            with self.assertRaisesRegex(review.ReviewError, "比赛未结束"):
                 f()
         self.assertIsNone(Web(self.root).studio(folder.name))
         # 结束后再取一次就解开
@@ -206,16 +206,16 @@ class Take(Base):
 
     def test_refused(self):
         self.mode()
-        with self.assertRaisesRegex(hoj_client.HojError, "还没有提交过"):
+        with self.assertRaisesRegex(hoj_client.HojError, "没有提交记录"):
             self.sync(4)
         self.assertFalse(self.folder(4).exists())
         Fake.hidden = True      # 站点关掉看代码，返回的英文不能当成代码
         self.assertEqual(self.sync(1)["denied"], 3)
         self.assertFalse((self.folder(1) / "code").exists())
         me = personal.Me(self.root)
-        with self.assertRaisesRegex(hoj_client.HojError, "换人使用"):
+        with self.assertRaisesRegex(hoj_client.HojError, "更换账号前"):
             me.use(self.base, "uid-b", "user_b")
-        with self.assertRaisesRegex(classroom.ClassroomError, "已经有比赛"):
+        with self.assertRaisesRegex(classroom.ClassroomError, "已有比赛"):
             me.choose("teacher")
 
     def test_acm(self):

@@ -148,7 +148,7 @@ class Stats(unittest.TestCase):
         w = stats.weak(cs, "a")
         self.assertEqual([x["topic"] for x in w], ["最短路"])
         self.assertEqual((w[0]["rate"], w[0]["everyone"], w[0]["shared"], w[0]["sure"]), (.25, .625, False, False))
-        self.assertEqual({k: round(v, 3) for k, v in w[0]["lost"].items()}, {"没有提交": .667, "0 分": 0, "部分分": .333})
+        self.assertEqual({k: round(v, 3) for k, v in w[0]["lost"].items()}, {"未提交": .667, "0 分": 0, "部分分": .333})
         self.assertEqual((w[0]["reviewed"], w[0]["causes"]), (2, {"算得太慢": 1}))
         self.assertEqual(stats.weak(cs), [])
         self.assertEqual(stats.weak(cs[:1], "a"), [])           # 只考过一道，不下结论
@@ -175,11 +175,11 @@ class Command(Base):
             contest(self.root, f"oj-{i}", i, {"S1": [10 * i, 0, 100], "S2": [100, 90, 100]}, who, {"A": ["最短路"], "B": ["背包"]})
         text = self.run_()
         self.assertNotIn("王小明", text)
-        self.assertIn("4 道题的知识点没有确认", text)
+        self.assertIn("4 道题的知识点待确认", text)
         self.assertIn("王小明", self.run_("--names", "--student", "S1"))
         text = self.run_("--set", "oj-0/C", "贪心", "--difficulty", "3", "--student", "S1")
-        self.assertIn("背包 DP 0%，考过 4 道，全体也弱", text)
-        self.assertIn("3 道题的知识点没有确认", text)
+        self.assertIn("背包 DP 0%，考查 4 道，共同弱点", text)
+        self.assertIn("3 道题的知识点待确认", text)
         with self.assertRaises(SystemExit):
             self.run_("--student", "S9")
 

@@ -40,16 +40,16 @@ class Me:
 
     def choose(self, mode):
         if mode not in ("me", "teacher"):
-            raise ClassroomError("请选择谁在用")
+            raise ClassroomError("请选择使用方式")
         if mode != self.mode and occupied(self.root):
-            raise ClassroomError("这个文件夹里已经有比赛。换用法请先删除全部数据，或者打开另一个文件夹：python -m algotrace web 文件夹")
+            raise ClassroomError("该文件夹中已有比赛，不能更改使用方式。请先删除全部数据，或指定另一个文件夹：python -m algotrace web <文件夹>")
         self.mode = mode
 
     def use(self, base, uid, username):
         """记下自己的账号。同一个站点换了账号，多半是换了人，不能混在一起。"""
         old = next((a for a in self.accounts if a["base"] == base), None)
         if old and old["uid"] != str(uid):
-            raise HojError(f"这里存的是「{old['username']}」的数据。换人使用请先删除全部数据，或者打开另一个文件夹。", final=True)
+            raise HojError(f"该文件夹中保存的是「{old['username']}」的数据。更换账号前请先删除全部数据，或指定另一个文件夹。", final=True)
         if not old:
             old = {"base": base, "uid": str(uid), "last": None}
             self.accounts.append(old)
@@ -143,7 +143,7 @@ class Fetch:
         client = self.client(base)
         with self.lock:
             if self.job["running"]:
-                raise ClassroomError("正在取回，请等它完成")
+                raise ClassroomError("正在取得比赛，请等待完成")
             self.job = {"running": True, "done": 0, "total": len(ids), "say": "", "errors": []}
         threading.Thread(target=self.run, args=(client, ids, self.job), daemon=True).start()
 
@@ -182,12 +182,12 @@ def routes(web):
     def own():
         me = Me(root)
         if not me.on:
-            raise ClassroomError("现在不是“我自己用”")
+            raise ClassroomError("当前不是个人使用")
         return me
 
     def text(v, name):
         if not isinstance(v.get(name), str) or not v[name].strip():
-            raise ClassroomError("还有没填的内容")
+            raise ClassroomError("请填写全部内容")
         return v[name]
 
     def asked(f, *args):
@@ -273,7 +273,7 @@ def routes(web):
         own()
         folder = next((f for _, f in classroom.traces(root) if f.name == query.get("id")), None)
         if not folder:
-            raise ClassroomError("没有这场比赛")
+            raise ClassroomError("未找到该比赛")
         found = plan(root)
         return {**submissions(folder), "coded": [p["label"] for p in read(folder / "trace.json", {})["problems"] if coded(folder, p["label"])],
                 "look": found["look"] if found and found["id"] == folder.name else []}
@@ -292,7 +292,7 @@ def routes(web):
     def done(v):
         me = own()
         if v.get("contest") not in {f.name for _, f in classroom.traces(root)}:
-            raise ClassroomError("没有这场比赛")
+            raise ClassroomError("未找到该比赛")
         found, what = me.done.setdefault(v["contest"], []), text(v, "what")
         if v.get("on") and what not in found:
             found.append(what)
@@ -305,9 +305,9 @@ def routes(web):
     def wipe(v):
         own()
         if fetch.job["running"]:
-            raise ClassroomError("正在取回，请等它完成")
+            raise ClassroomError("正在取得比赛，请等待完成")
         if v.get("sure") is not True:
-            raise ClassroomError("请先确认")
+            raise ClassroomError("请先确认删除")
         clear(root)
         fetch.clients.clear()
         return {"ok": True}

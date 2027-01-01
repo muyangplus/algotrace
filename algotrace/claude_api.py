@@ -24,9 +24,9 @@ def asker(key=""):
         try:
             import anthropic
         except ImportError:
-            raise ClaudeError("用 API 方式需要先安装官方库：py -3 -m pip install anthropic") from None
+            raise ClaudeError("使用 API 方式前，请先安装官方库：py -3 -m pip install anthropic") from None
         if not (key or os.environ.get("ANTHROPIC_API_KEY")):
-            raise ClaudeError("还没有填写 API 密钥。")
+            raise ClaudeError("请填写 API 密钥。")
         name = MODELS.get(model, model)
         extra = {} if host() else {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
         begin = time.monotonic()
@@ -39,17 +39,17 @@ def asker(key=""):
                         on_text(part)
                     m = stream.get_final_message()
         except anthropic.AuthenticationError:
-            raise ClaudeError("API 密钥不对，或已经失效。") from None
+            raise ClaudeError("API 密钥无效或已失效。") from None
         except anthropic.PermissionDeniedError:
-            raise ClaudeError("这个 API 密钥没有权限使用所选的模型。") from None
+            raise ClaudeError("该 API 密钥无权使用所选模型。") from None
         except anthropic.RateLimitError:
-            raise ClaudeError("API 用得太频繁或额度不够，请稍后再试。") from None
+            raise ClaudeError("API 调用过于频繁或额度不足，请稍后重试。") from None
         except anthropic.APIStatusError as e:
             raise ClaudeError(f"API 返回错误 {e.status_code}：{e.message[:200]}") from None
         except anthropic.APIConnectionError:
-            raise ClaudeError("连不上 Claude API，请检查网络。") from None
+            raise ClaudeError("无法连接 Claude API，请检查网络。") from None
         if m.stop_reason != "end_turn":
-            raise ClaudeError(f"Claude 没有写完（{m.stop_reason}）。")
+            raise ClaudeError(f"Claude 未完成输出（{m.stop_reason}）。")
         price = PRICE.get(m.model)
         usd = (m.usage.input_tokens * price[0] + m.usage.output_tokens * price[1]) / 1e6 if price else None
         return ("".join(b.text for b in m.content if b.type == "text"),

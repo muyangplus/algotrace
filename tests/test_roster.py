@@ -44,7 +44,7 @@ class Members(Base):
         with self.assertRaises(ClassroomError):
             r.move(["S1", "S9"], "2026-12-01", self.b, self.a)
         self.assertEqual(r.at(self.b, "2026-12-01"), [])        # 一个不行就都不改
-        self.assertIn("才加入", r.plan(["S1"], "2026-10-01", None, self.a)["errors"][0])
+        self.assertIn("生效日期应晚于", r.plan(["S1"], "2026-10-01", None, self.a)["errors"][0])
         self.assertEqual(r.plan(["S1"], "2026-12-01", self.a)["skip"], ["S1"])
         for bad in ({"to": None}, {"to": self.a, "leave": self.a}, {"to": "没有"}):
             with self.assertRaises(ClassroomError):
@@ -61,11 +61,11 @@ class Members(Base):
     def test_return(self):
         r = self.r
         r.move(["S1"], "2026-11-01", None, self.a)
-        self.assertIn("那天还在", r.plan(["S1"], "2026-10-20", self.a)["errors"][0])
+        self.assertIn("当天仍在", r.plan(["S1"], "2026-10-20", self.a)["errors"][0])
         r.move(["S1"], "2026-12-01", self.a)
         self.assertEqual([("S1" in r.at(self.a, d)) for d in ("2026-10-31", "2026-11-15", "2026-12-01")], [True, False, True])
         r.move(["S2"], "2027-02-01", self.b)
-        self.assertIn("以后加入", r.plan(["S2"], "2027-01-01", self.b)["errors"][0])
+        self.assertIn("已安排加入", r.plan(["S2"], "2027-01-01", self.b)["errors"][0])
 
     def test_undo_and_save(self):
         r, before = self.r, None
@@ -146,7 +146,7 @@ class Numbers(Base):
             return out.getvalue()
         root = ["--root", str(self.root)]
         run(roster.main, *root, "new", "基础课", "--kind", "teach")
-        self.assertIn("没有改动", run(roster.main, *root, "move", "S1", "--to", "基础课", "--day", "2026-10-01", answer="n"))
+        self.assertIn("未作调整", run(roster.main, *root, "move", "S1", "--to", "基础课", "--day", "2026-10-01", answer="n"))
         self.assertEqual(Roster(self.root).members, [])
         run(roster.main, *root, "move", "S1", "--to", "基础课", "--day", "2026-10-01")
         text = run(roster.main, *root, "list")
@@ -209,7 +209,7 @@ class Service(Server):
         end.set()
         t.join()
         (self.root / "roster.json").write_text("{", "utf-8")
-        self.assertIn("内容坏了", self.call("GET", "/api/roster")[1]["error"])
+        self.assertIn("已损坏", self.call("GET", "/api/roster")[1]["error"])
 
     def test_flow(self):
         g = self.call("POST", "/api/roster/group", {"name": "基础课", "kind": "teach"})[1]["group"]["id"]
