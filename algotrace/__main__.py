@@ -10,6 +10,8 @@
    python -m algotrace plugins
    python -m algotrace api <名称>          给其他程序调用，要求和回答都是 JSON
    python -m algotrace token new|list|revoke
+   python -m algotrace install|uninstall|agents   在 Claude Code、Codex 等 Agent 平台中安装算迹
+   python -m algotrace mcp                 MCP 服务，由 Agent 平台启动
    python -m algotrace --version
 """
 import argparse
@@ -18,7 +20,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, algogauge, algohone, api, connect, hoj, plugins, roster, studio, track, web
+from . import __version__, algogauge, algohone, api, connect, hoj, install, mcp, plugins, roster, studio, track, web
 from .hydro_export import ExportError, read_export
 from .timeline import build
 
@@ -38,8 +40,12 @@ def main():
         return print("算迹 " + __version__)
     if sys.argv[1:2] == ["api"]:
         return api.main(sys.argv[2:], html)
+    if sys.argv[1:2] == ["mcp"]:
+        return mcp.main(sys.argv[2:])
     if os.environ.get(api.VARIABLE):
-        sys.exit(f"[错误] 设置了 {api.VARIABLE}，仅能使用 api 命令。使用其他命令前，请先删除该环境变量。")
+        sys.exit(f"[错误] 设置了 {api.VARIABLE}，仅能使用 api 和 mcp 命令。使用其他命令前，请先删除该环境变量。")
+    if sys.argv[1:2] in (["install"], ["uninstall"], ["agents"]):
+        return install.main(sys.argv[1], sys.argv[2:])
     if sys.argv[1:2] == ["token"]:
         return api.token_main(sys.argv[2:])
     if sys.argv[1:2] == ["connect"]:

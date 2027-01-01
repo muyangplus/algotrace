@@ -4,18 +4,16 @@
 """
 import argparse
 import json
-import os
 import re
 import secrets
 import sys
-import threading
 import webbrowser
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import claude_api, claude_cli
-from .claude_cli import ClaudeError
+from .claude_cli import ModelError
+from .engines import EFFORTS, ENGINES, Way
 from .local import LocalHandler
 from .review import ReviewError, check_open, prepare, review, verdict
 
@@ -34,20 +32,8 @@ def listing(folder):
     items.sort(key=lambda x: (x["problem"], int(x["who"][1:]), x["no"]))
     used = {x["problem"] for x in items}
     problems = [{"id": re.sub(r"\W", "_", p["displayId"]), "title": p.get("displayTitle") or ""} for p in data["problems"]]
-    return {"title": data["contest"].get("title") or "比赛", "note": "学生以编号表示，姓名不显示，也不发送给 Claude",
+    return {"title": data["contest"].get("title") or "比赛", "note": "学生以编号表示，姓名不显示，也不发送给模型",
             "problems": [p for p in problems if p["id"] in used], "items": items}
-
-
-class Way:
-    """怎样调用 Claude。几场比赛共用一份设置，同一时间只讲评一份代码。"""
-
-    def __init__(self, engine="cli", model="opus", effort="medium"):
-        self.engine, self.model, self.effort = engine, model, effort
-        self.key = ""
-        self.lock = threading.Lock()
-
-    def ask(self):
-        return claude_cli.ask if self.engine == "cli" else claude_api.asker(self.key)
 
 
 class Studio:
@@ -104,16 +90,16 @@ class ReviewHandler(LocalHandler):
             r = studio.get((parse_qs(query).get("name") or [""])[0])
             self.send(r) if r else self.send("未找到该代码", "text/plain", 404)
         elif path == "/api/engine":
-            self.send({"engine": studio.way.engine, "key": bool(studio.way.key or os.environ.get("ANTHROPIC_API_KEY")),
-                       "host": claude_api.host()})
+            self.send(studio.way.show())
         else:
             self.send("未找到该页面", "text/plain", 404)
 
     def review_post(self, studio, path, body):
-        if path == "/api/engine" and body.get("engine") in ("cli", "api"):
-            studio.way.engine = body["engine"]
-            studio.way.key = (body.get("key") or "").strip() or studio.way.key
-            self.send({"ok": True})
+        if path in ("/api/engine", "/api/models"):
+            try:
+                self.send({"models": studio.way.list(body)} if path == "/api/models" else studio.way.change(body) or studio.way.show())
+            except ModelError as e:
+                self.send(str(e), "text/plain", 400)
         elif path == "/api/review" and NAME.fullmatch(str(body.get("name"))):
             self.stream(studio, body["name"])
         else:
@@ -138,9 +124,9 @@ class ReviewHandler(LocalHandler):
 
             print(f"讲评 {name}", flush=True)
             try:
-                r = review(studio.folder, name, on, studio.way.model, studio.way.effort, studio.way.ask())
+                r = review(studio.folder, name, on, studio.way.model, studio.way.effort, studio.way.ask(), studio.way.label())
                 print("  " + "，".join(f"{k} {v} 秒" for k, v in r["seconds"].items()), flush=True)
-            except (ReviewError, ClaudeError, OSError) as e:
+            except (ReviewError, ModelError, OSError) as e:
                 print(f"  [错误] {e}", flush=True)
                 on("error", str(e))
         finally:
@@ -150,9 +136,10 @@ class ReviewHandler(LocalHandler):
 def main(argv):
     ap = argparse.ArgumentParser(prog="algotrace review", description="在浏览器中讲评比赛代码")
     ap.add_argument("folder", help="connect 取得的比赛文件夹，例如 data/oj.example.com-1001")
-    ap.add_argument("--engine", choices=("cli", "api"), default="cli", help="cli 用本机已登录的 Claude Code（默认），api 用 API 密钥")
-    ap.add_argument("--model", default="opus")
-    ap.add_argument("--effort", choices=("low", "medium", "high"), default="medium", help="思考深度，越深耗时越长")
+    ap.add_argument("--engine", choices=tuple(ENGINES), help="讲评使用的平台或接口，默认为上次选择的，首次为 cli（Claude Code）")
+    ap.add_argument("--model", help="模型名称，默认为该平台的默认模型；openai 必须填写")
+    ap.add_argument("--base-url", help="OpenAI 兼容接口的地址，与 --engine openai 同时使用")
+    ap.add_argument("--effort", choices=EFFORTS, help="思考深度，越深耗时越长")
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--only", metavar="文件名", help="不打开网页，仅讲评 code/ 中的指定代码")
     ap.add_argument("--prepare", action="store_true", help="不打开网页，仅为全部题目备题；课前运行可减少等待时间")
@@ -164,22 +151,25 @@ def main(argv):
         check_open(folder)
     except ReviewError as e:
         sys.exit(f"[错误] {e}")
-    studio = Studio(folder, Way(args.engine, args.model, args.effort))
-    if args.engine == "api" and claude_api.host():
-        print(f"注意：代码将发送到 {claude_api.host()}，不是 Claude 官方接口。")
+    try:
+        way = Way(args.engine, args.model, args.effort, args.base_url, folder.resolve().parent / "private" / "engine.json")
+    except ModelError as e:
+        sys.exit(f"[错误] {e}")
+    studio = Studio(folder, way)
+    print(f"使用 {way.label()} 讲评，题面和去除身份信息后的代码将发送给{way.to()}。")
     try:
         if args.prepare:
             for p in listing(folder)["problems"]:
                 print(f"{p['id']}：", end="", flush=True)
-                prepare(folder, p["id"], lambda s: print(s, end="；", flush=True), args.model, studio.way.ask())
+                prepare(folder, p["id"], lambda s: print(s, end="；", flush=True), way.model, way.ask())
                 print("备题完成")
             return
         if args.only:
-            r = review(folder, args.only, lambda k, v: k == "step" and print(v, flush=True), args.model, args.effort, studio.way.ask())
+            r = review(folder, args.only, lambda k, v: k == "step" and print(v, flush=True), way.model, way.effort, way.ask(), way.label())
             print(json.dumps(r["seconds"], ensure_ascii=False), "通过验证" if r["ok"] else "未全部通过验证")
             print(f"讲评已保存到 {folder / 'review' / (Path(args.only).stem + '.md')}")
             return
-    except (ReviewError, ClaudeError) as e:
+    except (ReviewError, ModelError) as e:
         sys.exit(f"[错误] {e}")
     server = ThreadingHTTPServer(("127.0.0.1", args.port), studio.handler())
     server.daemon_threads = True

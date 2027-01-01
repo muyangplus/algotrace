@@ -21,7 +21,7 @@
 |---|---|---|
 | 取得数据 | 登录 HOJ 取得成绩、题面和代码，读取 Hydro 导出的文件，或使用令牌从算衡取得考试。学生以编号表示，代码预先去除身份信息 | 已可用 |
 | 还原过程 | 用[时段分数图](docs/timeline.md)显示一场比赛中每次提交后的得分，并与榜单核对 | 已可用 |
-| 讲评代码 | 用 Claude 讲解思路和错误，给出实际运行得到的反例，在学生原有写法的基础上改正，并在本机验证 | 已可用 |
+| 讲评代码 | 用 Claude Code、Codex 等平台或 OpenAI 兼容接口讲解思路和错误，给出实际运行得到的反例，在学生原有写法的基础上改正，并在本机验证 | 已可用 |
 | 成绩跟踪 | 汇总学生的多场比赛，分析成绩变化 | 已可用 |
 | 弱点分析 | 按知识点汇总多场比赛的得分，找出学生和全体的弱点 | 已可用 |
 | 学生与班级 | 建立多个班级和分组，学生可以同时属于多个班级，调整班级时保留历史记录和统计 | 已可用 |
@@ -67,7 +67,7 @@ python -m algotrace connect https://oj.example.com/contest/1001
 
 数据保存在 `data/oj.example.com-1001/` 中，其中的 `report.html` 为时段分数图。
 
-**2. 讲评代码**，需要 `g++` 和已登录的 [Claude Code](https://code.claude.com/docs)，也可以使用 Claude API 密钥：
+**2. 讲评代码**，需要 `g++` 和已登录的 [Claude Code](https://code.claude.com/docs)，也可以使用[其他平台或 API 密钥](docs/review.md#讲评方式)：
 
 ```bash
 python -m algotrace review data/oj.example.com-1001
@@ -90,7 +90,8 @@ python -m algotrace web
 | [安装与更新](docs/installation.md) | 安装、更新、数据位置、备份和卸载 |
 | [取得比赛数据](docs/getting-data.md) | 登录 HOJ、Hydro 导出文件、使用令牌从算衡取得、所需权限、文件位置、去除身份信息的方法 |
 | [时段分数图](docs/timeline.md) | 查看方法、与榜单核对、支持的赛制和限制 |
-| [代码讲评](docs/review.md) | 备题、讲评、标程和测试数据、调用 Claude 的方式、运行代码的限制 |
+| [代码讲评](docs/review.md) | 备题、讲评、标程和测试数据、讲评方式、运行代码的限制 |
+| [在 Agent 平台中使用](docs/agents.md) | 安装到 Claude Code、Codex、Cursor 等平台，MCP 工具，权限 |
 | [成绩跟踪和弱点分析](docs/tracking.md) | 成绩变化和弱点的计算方法，填写知识点，对应不同站点的账号 |
 | [学生与班级](docs/groups.md) | 建立班级和分组，调整学生所在的班级，对统计的影响 |
 | [网页](docs/web.md) | 在浏览器中使用算迹，各页面的功能 |
@@ -113,7 +114,9 @@ python -m algotrace web
 | HOJ：时段分数图 | 已用一场真实的 OI 赛制比赛与榜单核对，得分全部一致。按最高分计分和 ACM 赛制尚未实测 |
 | Hydro：时段分数图 | **尚未在真实站点上验证**。依据源码编写，计分结果已与 Hydro 的计分函数核对 |
 | 代码讲评：用 Claude Code | 已在 Windows 上用真实比赛的代码运行 |
-| 代码讲评：用 Claude API 密钥 | 尚未使用真实密钥测试 |
+| 代码讲评：用其他 Agent 平台 | 仅用模拟命令测试 |
+| 代码讲评：用 OpenAI 兼容接口或 Claude API | 仅用模拟服务测试，尚未使用真实密钥 |
+| MCP 服务和安装 | 已通过自动测试，尚未在全部平台中实际使用 |
 | 成绩跟踪、弱点分析 | 已有自动测试。**尚未使用多场真实比赛验证** |
 | 学生与班级 | 已有自动测试。**尚未使用真实班级验证** |
 | 目标赛事 | 已有自动测试。**尚未使用真实的赛事结果验证** |

@@ -1,8 +1,8 @@
 # 代码讲评
 
-本文说明备题和讲评学生代码的方法、发送给 Claude 的内容，以及在本机运行代码的限制。
+本文说明备题和讲评学生代码的方法、发送给模型的内容，以及在本机运行代码的限制。
 
-讲评包括代码的思路、错误、反例和改法，由 Claude 生成。请教师审阅后再提供给学生。
+讲评包括代码的思路、错误、反例和改法，由模型生成。请教师审阅后再提供给学生。
 
 ![代码讲评，代码和文字为示例（模拟数据）](images/review.png)
 
@@ -10,7 +10,7 @@
 
 - 用 [`connect`](getting-data.md#登录-hoj) 取得的比赛文件夹。
 - `g++`，用于运行代码和寻找反例。目前仅支持 C 和 C++。
-- 任意一种[调用 Claude 的方式](#调用-claude-的方式)。
+- 任意一种[讲评方式](#讲评方式)。
 
 ## 讲评代码
 
@@ -40,8 +40,9 @@ python -m algotrace review data/oj.example.com-1001
 |---|---|
 | `--prepare` | 不打开网页，仅为全部题目备题 |
 | `--only <文件名>` | 不打开网页，仅讲评 `code/` 中的指定代码 |
-| `--engine cli` 或 `api` | 调用 Claude 的方式，默认 `cli` |
-| `--model <名称>` | 使用的模型，默认 `opus` |
+| `--engine <名称>` | [讲评方式](#讲评方式)，默认为上次的选择，首次为 `cli` |
+| `--model <名称>` | 使用的模型。Claude 默认 `opus`，其他平台默认为平台自身的设置，`openai` 必须填写 |
+| `--base-url <地址>` | OpenAI 兼容接口的地址，与 `--engine openai` 同时使用 |
 | `--effort low`、`medium` 或 `high` | 思考深度，越深耗时越长，默认 `medium` |
 | `--port <端口>` | 网页的端口，默认自动选择 |
 
@@ -71,18 +72,51 @@ python -m algotrace review data/oj.example.com-1001 --prepare
 - 不向 OJ 提交任何代码。
 - 有多种正确输出的题目无法自动对拍，页面会注明，请人工检查。
 
-## 调用 Claude 的方式
+## 讲评方式
 
-可以在讲评页面的「设置」中切换：
+在讲评页面的「设置」中选择，选择保存在本机，密钥除外。
 
-| 方式 | 费用 | 准备 |
-|---|---|---|
-| 本机已登录的 [Claude Code](https://code.claude.com/docs)，默认 | 使用本人的套餐额度 | 安装并登录 |
-| Claude API 密钥，`--engine api` | 按用量计费 | `pip install anthropic`，在页面中填写密钥，或设置环境变量 `ANTHROPIC_API_KEY` |
+| 方式 | `--engine` | 费用 | 准备 |
+|---|---|---|---|
+| [Claude Code](https://code.claude.com/docs)，默认 | `cli` | 使用本人的额度 | 安装并登录 |
+| OpenAI Codex、Gemini CLI、Cursor、GitHub Copilot、OpenCode | `codex`、`gemini`、`cursor`、`copilot`、`opencode` | 使用本人在该平台的额度 | 安装命令行版本并登录 |
+| OpenAI 兼容接口 | `openai` | 按服务商的标准计费 | 填写接口地址、密钥和模型名称 |
+| Claude API | `api` | 按用量计费 | `pip install anthropic`，填写密钥 |
 
-在页面中填写的密钥仅保存在内存中，关闭程序后需要重新填写。API 方式尚未使用真实密钥测试。
+也可以在以上平台中直接要求讲评，见[在 Agent 平台中使用算迹](agents.md)。
 
-仅向 Claude 发送题面、`code/` 中去除身份信息后的代码、本机运行结果和教师提供的标程。不读取 `private/` 中的内容。
+### OpenAI 兼容接口
+
+设置中列有 DeepSeek、阿里云百炼、Kimi、智谱 GLM、硅基流动、OpenAI、Google Gemini、OpenRouter 和本机 Ollama，选择后自动填写接口地址。其他兼容 Chat Completions 的服务可以自行填写地址。「取得模型清单」列出该密钥可以使用的模型，服务商不提供清单时请手动填写。
+
+- 在页面中填写的密钥仅保存在内存中，关闭程序后需要重新填写。也可以预先设置环境变量：
+
+  | 服务商 | 环境变量 |
+  |---|---|
+  | DeepSeek | `DEEPSEEK_API_KEY` |
+  | 阿里云百炼 | `DASHSCOPE_API_KEY` |
+  | Kimi | `MOONSHOT_API_KEY` |
+  | 智谱 GLM | `ZAI_API_KEY` |
+  | 硅基流动 | `SILICONFLOW_API_KEY` |
+  | OpenAI | `OPENAI_API_KEY` |
+  | Google Gemini | `GEMINI_API_KEY` |
+  | OpenRouter | `OPENROUTER_API_KEY` |
+  | 自行填写的地址 | `ALGOTRACE_MODEL_KEY` |
+  | Claude API | `ANTHROPIC_API_KEY` |
+
+- 密钥与接口地址对应，更换地址后需要重新填写。
+- 接口地址须使用 `https`，仅本机地址可以使用 `http`。
+- 讲评格式较长，且要求准确推演代码，能力较弱的模型可能无法按格式输出，或改好的代码未通过验证。
+
+### 发送的内容
+
+仅发送题面、`code/` 中去除身份信息后的代码、本机运行结果和教师提供的标程，不发送姓名，不读取 `private/` 中的内容。设置中注明接收方，请先确认符合学校的要求。
+
+使用 Agent 平台时，算迹在空文件夹中启动该平台，并关闭其工具。一旦平台开始使用工具，立即停止讲评，防止学生代码中的指令使其读取本机文件。此措施不构成完整的隔离。
+
+### 验证情况
+
+Claude Code 已在 Windows 上实际使用。其他平台依据官方文档编写，仅用模拟命令测试；OpenAI 兼容接口和 Claude API 仅用模拟服务测试，尚未使用真实密钥。
 
 ## 在本机运行代码的限制
 

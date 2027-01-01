@@ -259,7 +259,7 @@ class Cli(unittest.TestCase):
 
     def test_not_signed_in(self):
         with mock.patch.object(claude_cli.shutil, "which", lambda n: None):
-            with self.assertRaisesRegex(claude_cli.ClaudeError, "未找到 claude"):
+            with self.assertRaisesRegex(claude_cli.ModelError, "未找到 claude"):
                 claude_cli.ask("", "")
 
 

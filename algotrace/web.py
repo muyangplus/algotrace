@@ -24,7 +24,8 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 from . import classroom, personal, plans, problems, publish, review, routes
 from .classroom import ClassroomError
 from .local import POLICY
-from .studio import ReviewHandler, Studio, Way
+from .engines import Way
+from .studio import ReviewHandler, Studio
 
 REVIEW_POLICY = POLICY.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
 PAGES = Path(__file__).with_name("pages")
@@ -37,7 +38,7 @@ class Web:
         self.token = secrets.token_urlsafe(24)
         self.lock = threading.Lock()        # 读文件、改、写回要连着做完
         self.routes, self.free = {}, set()
-        self.way = Way()
+        self.way = Way(path=self.root / "private" / "engine.json")
         self.port = None
         self.desk = problems.Desk(self.root, lambda: f"http://127.0.0.1:{self.port}")
         routes.register(self)
@@ -67,7 +68,7 @@ class Web:
             for local in {s.name.split("-")[0] for s in (folder / "code").glob("S*")} - set(people):
                 people[local] = owner.get((contest, local), local)
             return Studio(folder, self.way, self.token, people,
-                          "仅包含本人的代码，姓名不发送给 Claude" if personal.Me(self.root).on else None)
+                          "仅包含本人的代码，姓名不发送给模型" if personal.Me(self.root).on else None)
 
     def handler(web):
         class Handler(ReviewHandler):

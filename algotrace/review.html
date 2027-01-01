@@ -47,7 +47,7 @@ ol,ul{padding-left:22px;margin:8px 0}li{margin:4px 0}
 .teacher{color:var(--ink2);font-size:14px}.teacher summary{cursor:pointer;min-height:32px}
 .empty{color:var(--ink3);text-align:center;padding:48px 16px}
 dialog{border:1px solid var(--line2);border-radius:14px;background:var(--card);color:var(--ink);padding:22px;max-width:480px;width:calc(100% - 32px)}dialog::backdrop{background:#0006}
-dialog label{display:block;margin:12px 0}dialog input[type=radio]{min-height:0;margin-right:8px}dialog input[type=password]{width:100%;margin-top:6px}dialog small{display:block;color:var(--ink2);font-size:13px;margin-left:24px}
+dialog label{display:block;margin:12px 0}dialog input[type=radio]{min-height:0;margin-right:8px}dialog input[type=password]{width:100%;margin-top:6px}dialog small{display:block;color:var(--ink2);font-size:13px}dialog input:not([type=radio]),dialog select{width:100%;margin-top:6px}.kinds{display:flex;flex-wrap:wrap;gap:4px 20px}.kinds label{margin:6px 0}.with{display:flex;gap:8px;align-items:end}.with button{flex:none}
 .row{display:flex;gap:8px;justify-content:end;margin-top:16px}
 body.big{font-size:21px}.big .lead{font-size:27px}.big .lines{font-size:19px}.big h2{font-size:22px}.big pre{font-size:19px}.big .io span,.big th{font-size:17px}
 body.in h1,.in .sub{display:none}body.in{background:none}.in main{padding:2px 2px 24px}.in .bar{margin-top:0}
@@ -59,12 +59,17 @@ body.in h1,.in .sub{display:none}body.in{background:none}.in main{padding:2px 2p
 <ol class="steps" id="steps" hidden></ol><p class="note" id="err" role="alert" hidden></p>
 <div class="cols"><div class="code"><div class="tabs" role="tablist"><button role="tab" id="t0" aria-selected="true">原代码</button><button role="tab" id="t1" aria-selected="false" disabled>改动</button><button role="tab" id="t2" aria-selected="false" disabled>改好的代码</button><span id="lang"></span><span id="sum" role="img" hidden></span><button id="copy" hidden>复制代码</button></div><div class="lines" id="lines" tabindex="0"></div></div>
 <div id="out"></div></div>
-<dialog id="dlg"><form method="dialog"><h2>Claude 调用方式</h2>
-<label><input type="radio" name="engine" value="cli">本机已登录的 Claude Code<small>使用本人的套餐额度，不另行计费。</small></label>
-<label><input type="radio" name="engine" value="api">Claude API 密钥<small>按用量计费。密钥仅保存在内存中，关闭程序后需要重新填写；也可以预先设置环境变量 ANTHROPIC_API_KEY。</small></label>
-<label id="keybox">API 密钥<input type="password" id="key" autocomplete="off" placeholder=""></label>
-<p class="note" id="host" hidden></p>
-<div class="row"><button value="no" formnovalidate>取消</button><button class="go" value="yes">保存</button></div></form></dialog>
+<dialog id="dlg"><form method="dialog"><h2>讲评方式</h2>
+<div class="kinds"><label><input type="radio" name="kind" value="agent">Agent 平台</label><label><input type="radio" name="kind" value="openai">OpenAI 兼容接口</label><label><input type="radio" name="kind" value="api">Claude API</label></div>
+<small id="about"></small>
+<label data-for="agent">平台<select id="agent"></select></label>
+<label data-for="openai">服务商<select id="preset"></select></label>
+<label data-for="openai">接口地址<input id="base" autocomplete="off" spellcheck="false" placeholder="https://"></label>
+<label data-for="openai api">API 密钥<input type="password" id="key" autocomplete="off"></label>
+<label>模型<span class="with"><input id="model" list="models" autocomplete="off" spellcheck="false"><button type="button" id="fetch" data-for="openai">取得模型清单</button></span><datalist id="models"></datalist></label>
+<label>思考深度<select id="effort"><option value="low">低，耗时较短</option><option value="medium">中</option><option value="high">高，耗时较长</option></select></label>
+<p class="note" id="to"></p><p class="note" id="bad" role="alert" hidden></p>
+<div class="row"><button type="button" id="no">取消</button><button class="go" id="yes">保存</button></div></form></dialog>
 </main>
 <script>{
 const DEMO=/*DEMO*/null,TOKEN="/*TOKEN*/",BASE="/*BASE*/";
@@ -200,10 +205,34 @@ $('prob').onchange=()=>{picks();open_()};$('who').onchange=()=>{subs();open_()};
 $('copy').onclick=async()=>{const b=$('copy'),t=tab&&R.fixed?R.fixed:R.code;let ok=true;try{await navigator.clipboard.writeText(t)}catch{const a=el('textarea',t);document.body.append(a);a.select();ok=document.execCommand('copy');a.remove()}
   b.textContent=ok?'已复制':'无法复制，请手动选择';setTimeout(()=>b.textContent=COPY(),1500)};
 $('big').onclick=()=>$('big').setAttribute('aria-pressed',document.body.classList.toggle('big'));
-const keybox=()=>$('keybox').hidden=document.querySelector('[name=engine]:checked')?.value!=='api';
-document.querySelectorAll('[name=engine]').forEach(x=>x.onchange=keybox);
-$('set').onclick=async()=>{const s=await(await api('/api/engine')).json();document.querySelector(`[name=engine][value=${s.engine}]`).checked=true;$('key').value='';$('key').placeholder=s.key?'已填写，留空则不修改':'仅保存在本机内存中';$('host').hidden=!s.host;$('host').textContent=s.host?'注意：代码将发送到 '+s.host+'，不是 Claude 官方接口。':'';keybox();$('dlg').showModal()};
-$('dlg').onclose=async()=>{const key=$('key').value;$('key').value='';if($('dlg').returnValue!=='yes')return;const r=await api('/api/engine',{engine:document.querySelector('[name=engine]:checked').value,key});fail(r.ok?'':await r.text())};
+let S=null;
+const kind=()=>document.querySelector('[name=kind]:checked').value,engine=()=>kind()==='agent'?$('agent').value:kind();
+const ABOUT={agent:'使用本机已登录的平台，消耗该平台的额度。',openai:'按服务商的标准计费。密钥仅保存在内存中，关闭程序后需要重新填写；也可以预先设置环境变量。',api:'按用量计费。密钥仅保存在内存中，关闭程序后需要重新填写；也可以预先设置环境变量 ANTHROPIC_API_KEY。'};
+const hostOf=u=>{try{return new URL(u).hostname}catch{return''}},flat=u=>u.trim().replace(/\/+$/,'');
+function form(reset){const k=kind(),p=S.presets.find(x=>x.base===flat($('base').value)),a=S.agents.find(x=>x.id===$('agent').value),h=hostOf($('base').value);
+  document.querySelectorAll('#dlg [data-for]').forEach(x=>x.hidden=!x.dataset.for.split(' ').includes(k));
+  $('about').textContent=ABOUT[k];$('preset').value=p?p.id:'';
+  const have=k==='api'?S.key:p?p.key:flat($('base').value)===S.base&&S.custom;
+  $('key').placeholder=have?'已填写，留空则不修改':p?.local?'本机服务通常不需要':p?.env?'未填写，也可设置环境变量 '+p.env:'未填写';
+  $('model').placeholder=k==='openai'?'请填写或选择模型名称':k==='api'?'opus':'留空则使用平台的默认模型';
+  if(reset)$('model').value=S.models[engine()]||'';
+  const to=k==='agent'?a.to:k==='api'?S.host||'Anthropic':p?.local||['localhost','127.0.0.1'].includes(h)?'':p?p.label+'（'+h+'）':h||'所填写的地址';
+  $('to').textContent=(k==='agent'&&!a.ready?'未检测到该平台，请先安装并登录。':'')+(to?'讲评时，题面和去除身份信息后的代码将发送给'+(/^[\w(]/.test(to)?' ':'')+to+'。学生姓名不发送。':'使用本机的模型服务，题面和代码不发送到其他计算机。')}
+const wrong=m=>{$('bad').hidden=!m;$('bad').textContent=m||''};
+document.querySelectorAll('[name=kind]').forEach(x=>x.onchange=()=>{$('key').value='';$('models').replaceChildren();form(true)});
+$('agent').onchange=()=>form(true);
+$('preset').onchange=()=>{const p=S.presets.find(x=>x.id===$('preset').value);$('base').value=p?p.base:'';$('key').value='';$('model').value='';$('models').replaceChildren();form();if(!p)$('base').focus()};
+$('base').oninput=()=>form();
+$('fetch').onclick=async()=>{wrong();$('fetch').disabled=true;const r=await api('/api/models',{base:$('base').value,key:$('key').value});$('fetch').disabled=false;if(!r.ok)return wrong(await r.text());
+  const m=(await r.json()).models;$('models').replaceChildren(...m.map(x=>{const o=el('option');o.value=x;return o}));$('fetch').textContent='已取得 '+m.length+' 个模型';$('model').focus()};
+$('set').onclick=async()=>{const r=await api('/api/engine');if(!r.ok)return fail(await r.text());S=await r.json();wrong();$('key').value='';$('fetch').textContent='取得模型清单';
+  fill($('agent'),S.agents.map(a=>[a.id,a.label+(a.ready?'':'（未检测到）')]));fill($('preset'),[...S.presets.map(p=>[p.id,p.label]),['','自行填写']]);
+  const own=S.agents.some(a=>a.id===S.engine);document.querySelector(`[name=kind][value=${own?'agent':S.engine}]`).checked=true;if(own)$('agent').value=S.engine;
+  $('base').value=S.base;$('effort').value=S.effort;form(true);$('dlg').showModal()};
+$('no').onclick=()=>$('dlg').close();
+$('yes').onclick=async e=>{e.preventDefault();const k=kind(),b={engine:engine(),model:$('model').value,effort:$('effort').value};if(k!=='agent')b.key=$('key').value;if(k==='openai'){b.base=$('base').value;if(!b.model.trim())return wrong('请填写模型名称')}
+  const r=await api('/api/engine',b);if(!r.ok)return wrong(await r.text());$('dlg').close()};
+$('dlg').onclose=()=>$('key').value='';
 list().then(open_).catch(e=>fail(e.message));
 if(!DEMO)setInterval(()=>busy||document.hidden||list(true),15000);
 }</script></body></html>
