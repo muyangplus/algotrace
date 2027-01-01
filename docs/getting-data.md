@@ -37,12 +37,14 @@ python -m algotrace connect https://oj.example.com/contest/1001
 |---|---|
 | `report.html` | 时段分数图 |
 | `contest.json`、`trace.json` | 成绩和提交，学生用编号表示 |
-| `problems/` | 题面 |
+| `problems/` | 题面和题目标签 |
 | `code/` | 去掉身份信息的代码，文件名是“学生-题目-第几次提交” |
 | `prep/`、`review/` | 备题结果、讲评结果，见[代码讲评](review.md) |
 | `given/` | 你放进去的标程和测试数据，见[代码讲评](review.md#标程和测试数据) |
 | `connect.log` | 运行记录和错误原因，不含密码 |
 | `private/` | 编号与姓名的对照，以及不能确定是否含有身份信息的代码。**不要发给别人或模型** |
+
+同一站点的各场比赛使用相同的学生编号。跨比赛的文件见[成绩跟踪和弱点分析](tracking.md#数据保存在哪里)。
 
 ### 怎样去掉身份信息
 
