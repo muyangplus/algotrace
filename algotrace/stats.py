@@ -2,6 +2,9 @@
 
 得分率、弱点和变化的算法沿用算砚 AlgoHone 的多场分析（src/api/multi.ts，提交 e37994a），另外：
 没有提交的题算 0 分；名次也同方向变化，才说进步或退步。
+
+看一个班或组时，先用 Roster.limit 给每场比赛标上当天的成员 members：全体的数字只算他们，
+学生自己的数字仍是全部历史。没有标的，全体就是参加比赛的所有人。
 """
 from statistics import fmean
 
@@ -13,11 +16,16 @@ CHANGE = 0.1        # 与全体平均的差至少变化这么多，才算进步�
 EPS = 1e-9
 
 
+def everyone(contest):
+    """算全体的数字时计入的学生。"""
+    return [x for x in contest["scores"] if x in contest.get("members", contest["scores"])]
+
+
 def rates(contest, problems=None, who=None):
     """一场比赛里，选中的题和学生的全部得分率。"""
     labels = [p["label"] for p in (contest["problems"] if problems is None else problems)]
-    rows = contest["scores"].values() if who is None else [contest["scores"][who]] if who in contest["scores"] else []
-    return [row[x] or 0 for row in rows for x in labels]
+    people = everyone(contest) if who is None else [who] if who in contest["scores"] else []
+    return [contest["scores"][x][label] or 0 for x in people for label in labels]
 
 
 def rate(contest, who=None):
@@ -25,16 +33,21 @@ def rate(contest, who=None):
     return fmean(got) if got else None
 
 
+def peers(contest):
+    """学生和谁比：当天的成员；那天班里没有人参加，就和所有参加的人比。"""
+    return contest if everyone(contest) else {k: v for k, v in contest.items() if k != "members"}
+
+
 def rank(contest, who):
     mine = rate(contest, who)
-    return 1 + sum(rate(contest, x) > mine + EPS for x in contest["scores"])
+    return 1 + sum(rate(contest, x) > mine + EPS for x in everyone(contest))
 
 
 def track(contests, who):
     """一名学生在每场比赛里的情况，以及变化。没参加的比赛不列出。"""
     rows = [{"id": c["id"], "title": c["title"], "begin": c["begin"], "rate": rate(c, who), "average": rate(c),
-             "gap": rate(c, who) - rate(c), "rank": rank(c, who), "count": len(c["scores"])}
-            for c in contests if who in c["scores"]]
+             "gap": rate(c, who) - rate(c), "rank": rank(c, who), "count": len({who, *everyone(c)})}
+            for c in map(peers, contests) if who in c["scores"]]
     change, trend = None, 0
     if len(rows) >= ENDS * 2:
         first, last = rows[:ENDS], rows[-ENDS:]
@@ -60,7 +73,7 @@ def by_topic(contests, who=None):
             cells.append(fmean(here) if here else None)
             got += here
             problems += [{"contest": c["id"], "label": p["label"], "title": p["title"], "difficulty": p["difficulty"],
-                          "rate": fmean(rates(c, [p], who)), "average": fmean(rates(c, [p]))} for p in found]
+                          "rate": fmean(rates(c, [p], who)), "average": fmean(rates(peers(c), [p]))} for p in found]
         if got:
             value = fmean(got)
             out.append({"topic": name, "rate": value, "cells": cells, "problems": problems,
@@ -70,7 +83,10 @@ def by_topic(contests, who=None):
 
 def weak(contests, who=None):
     """弱点和依据：丢的分去了哪里、讲评得到的错误原因。who 有值时，还说明是自己弱还是全体都弱。"""
-    everyone = {x["topic"]: x["rate"] for x in by_topic(contests)}
+    whole = {x["topic"]: x["rate"] for x in by_topic(contests)}
+    if who is not None:
+        # 班里没有考过这个知识点时，和所有参加的人比
+        whole = {**{x["topic"]: x["rate"] for x in by_topic([{k: v for k, v in c.items() if k != "members"} for c in contests])}, **whole}
     index, out = {c["id"]: c for c in contests}, []
     for entry in by_topic(contests, who):
         if not entry["weak"]:
@@ -78,10 +94,8 @@ def weak(contests, who=None):
         lost, causes, done = {"没有提交": 0.0, "0 分": 0.0, "部分分": 0.0}, {}, 0
         for p in entry["problems"]:
             c = index[p["contest"]]
-            for x, row in c["scores"].items():
-                if who not in (None, x):
-                    continue
-                v = row[p["label"]]
+            for x in everyone(c) if who is None else [who]:
+                v = c["scores"][x][p["label"]]
                 lost["没有提交" if v is None else "0 分" if v <= EPS else "部分分"] += 1 - (v or 0)
                 note = c["reviews"].get((x, p["label"]))
                 if note:
@@ -89,8 +103,8 @@ def weak(contests, who=None):
                     if note["cause"]:
                         causes[note["cause"]] = causes.get(note["cause"], 0) + 1
         total = sum(lost.values())
-        out.append({**entry, "everyone": everyone[entry["topic"]],
-                    "shared": everyone[entry["topic"]] < WEAK + 0.1 - EPS,
+        out.append({**entry, "everyone": whole[entry["topic"]],
+                    "shared": whole[entry["topic"]] < WEAK + 0.1 - EPS,
                     "lost": {k: v / total for k, v in lost.items()}, "reviewed": done,
                     "causes": dict(sorted(causes.items(), key=lambda x: -x[1]))})
     return out
