@@ -18,9 +18,10 @@ END = {True: {"ok": 0, "exit1": 1, "crash": 0xC0000005, "not_started": 0xC000013
 
 
 def skipped(case, windows):
-    """算迹不会遇到的情况：直接限制可用内存，峰值不会超过限制；只运行 C 和 C++；Windows 上另按峰值推断；Linux 上启动失败时抛出异常。"""
-    return (case["peak_mb"] > DATA["verdict"]["limit_mb"] or case.get("language", "cpp") != "cpp"
-            or windows and case["name"] == "崩溃，峰值达到限制的 95%，没有分配失败的证据"
+    """算迹不会遇到的情况：可用内存直接受限，峰值不会超过限制；到达时限即结束程序；只运行 C 和 C++；Linux 上启动失败时抛出异常。"""
+    data = DATA["verdict"]
+    return (case["peak_mb"] > data["limit_mb"] or case.get("language", "cpp") != "cpp"
+            or case["time_ms"] > data["limit_ms"] and case["end"] != "ok" and not case["killed"] and not case["output_exceeded"]
             or not windows and case["end"] == "not_started")
 
 
@@ -66,7 +67,6 @@ class Verdict(unittest.TestCase):
     def judge(self, case, windows, seconds, mb):
         class Process:
             stdout = io.BytesIO(b"x" * (sandbox.OUTPUT + 1 if case["output_exceeded"] else 1))
-            stderr = io.BytesIO(case.get("stderr", "").encode())
             returncode = END[windows][case["end"]]
 
             def wait(self, limit=None):
@@ -76,23 +76,25 @@ class Verdict(unittest.TestCase):
             def kill(self):
                 pass
         with mock.patch.multiple(sandbox, WINDOWS=windows, _start=lambda *a: (Process(), None),
-                                 _finish=lambda job, mb: windows and case["peak_mb"] >= mb * sandbox.NEAR):
+                                 _finish=lambda job: None):
             return sandbox.run(["prog"], seconds=seconds, mb=mb).status
 
     def test_order(self):
         data = DATA["verdict"]
-        self.assertEqual(sandbox.OUTPUT, data["output_limit_mb"] << 20)
         for case in data["cases"]:
             for system in ("Windows", "Linux"):
                 if not skipped(case, system == "Windows"):
                     with self.subTest(case["name"], system=system):
                         self.assertEqual(self.judge(case, system == "Windows", data["limit_ms"] / 1000, data["limit_mb"]), case["expect"])
 
+    def test_output_limit(self):
+        for case in DATA["verdict"]["output_limits"]:
+            self.assertEqual(sandbox.output_limit(case["answer_mb"] << 20), case["limit_mb"] << 20)
+
     def test_windows_codes(self):
         with mock.patch.object(sandbox, "WINDOWS", True):
-            for code, near, expect in ((3, True, "MLE"), (3, False, "RE"), (0xC0000017, False, "MLE"), (0xC000012D, False, "MLE"),
-                                       (0xC0000142, True, "SE"), (-1073741515, False, "SE"), (1, True, "RE")):
-                self.assertEqual(sandbox._verdict(code, near), expect, hex(code))
+            for code, expect in ((0, "OK"), (1, "RE"), (3, "RE"), (0xC0000017, "RE"), (0xC0000142, "SE"), (-1073741515, "SE")):
+                self.assertEqual(sandbox._verdict(code), expect, hex(code))
 
     @unittest.skipIf(sandbox.WINDOWS, "Windows 上按退出码判断，见 test_order")
     def test_missing_program(self):

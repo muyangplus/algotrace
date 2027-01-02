@@ -1,5 +1,5 @@
 {
- "version": 2,
+ "version": 3,
  "date": "2027-01-02",
  "说明": "三个程序共用约定的测试样例。各程序复制一份写进自己的测试，约定有改动时 version 加 1。",
  "access": {
@@ -253,10 +253,27 @@
   ]
  },
  "verdict": {
-  "说明": "一个测试点运行后的判定，还没有比较输出。end：ok 退出码 0，exit1 退出码 1，crash 崩溃或 abort，not_started 系统未能启动程序。killed 是超时后被强制结束。stderr 是程序的错误输出，language 不写时为 cpp。output_exceeded 表示输出超过 output_limit_mb",
+  "说明": "一个测试点运行后的判定，还没有比较输出。end：ok 退出码 0，exit1 退出码 1，crash 崩溃或 abort，not_started 系统未能启动程序。killed 是超时后被强制结束。stderr 是程序的错误输出，language 不写时为 cpp。output_exceeded 表示输出超过上限。output_limits 是答案文件大小与输出上限的关系，单位 MB",
   "limit_ms": 1000,
   "limit_mb": 256,
-  "output_limit_mb": 64,
+  "output_limits": [
+   {
+    "answer_mb": 0,
+    "limit_mb": 64
+   },
+   {
+    "answer_mb": 32,
+    "limit_mb": 64
+   },
+   {
+    "answer_mb": 33,
+    "limit_mb": 66
+   },
+   {
+    "answer_mb": 100,
+    "limit_mb": 200
+   }
+  ],
   "cases": [
    {
     "name": "正常结束",
@@ -310,7 +327,16 @@
     "end": "crash",
     "output_exceeded": false,
     "killed": false,
-    "expect": "TLE"
+    "expect": "RE"
+   },
+   {
+    "name": "超过时限并返回 1",
+    "time_ms": 1100,
+    "peak_mb": 10,
+    "end": "exit1",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "RE"
    },
    {
     "name": "超过内存限制",
@@ -331,8 +357,35 @@
     "expect": "TLE"
    },
    {
+    "name": "超时被强制结束，内存也超过限制",
+    "time_ms": 2000,
+    "peak_mb": 300,
+    "end": "crash",
+    "output_exceeded": false,
+    "killed": true,
+    "expect": "TLE"
+   },
+   {
     "name": "超过内存限制并崩溃",
     "time_ms": 100,
+    "peak_mb": 300,
+    "end": "crash",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "MLE"
+   },
+   {
+    "name": "超过内存限制并返回 1",
+    "time_ms": 100,
+    "peak_mb": 300,
+    "end": "exit1",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "MLE"
+   },
+   {
+    "name": "超过时限和内存限制后崩溃",
+    "time_ms": 1100,
     "peak_mb": 300,
     "end": "crash",
     "output_exceeded": false,
@@ -346,7 +399,7 @@
     "end": "crash",
     "output_exceeded": false,
     "killed": false,
-    "expect": "MLE",
+    "expect": "RE",
     "language": "cpp",
     "stderr": "terminate called after throwing an instance of 'std::bad_alloc'\n  what():  std::bad_alloc\n"
    },
@@ -368,7 +421,7 @@
     "killed": false,
     "language": "cpp",
     "stderr": "terminate called after throwing an instance of 'std::bad_alloc'\n  what():  std::bad_alloc\n",
-    "expect": "MLE"
+    "expect": "RE"
    },
    {
     "name": "Python 抛出 MemoryError，峰值较小",
@@ -379,7 +432,7 @@
     "killed": false,
     "language": "python",
     "stderr": "Traceback (most recent call last):\n  File \"a.py\", line 1, in <module>\n    a = bytearray(1 << 32)\nMemoryError\n",
-    "expect": "MLE"
+    "expect": "RE"
    },
    {
     "name": "Java 抛出 OutOfMemoryError，峰值较小",
@@ -432,6 +485,15 @@
     "name": "输出过多，同时超过时限",
     "time_ms": 1100,
     "peak_mb": 10,
+    "end": "crash",
+    "output_exceeded": true,
+    "killed": false,
+    "expect": "OLE"
+   },
+   {
+    "name": "输出过多，同时超过内存限制",
+    "time_ms": 100,
+    "peak_mb": 300,
     "end": "crash",
     "output_exceeded": true,
     "killed": false,

@@ -14,9 +14,7 @@ import time
 from collections import namedtuple
 
 WINDOWS = sys.platform == "win32"
-Result = namedtuple("Result", "status out ms")      # status: OK TLE MLE RE OLE SE
-NEAR = 0.9                                          # 仅用于 Windows：崩溃时内存峰值达到限制的这一比例，视为内存不足
-NO_MEMORY = {0xC0000017, 0xC000012D}                # Windows：内存不足、提交内存超过上限
+Result = namedtuple("Result", "status out ms")      # status: OK TLE RE OLE SE
 NOT_STARTED = {0xC0000135, 0xC0000142}              # Windows：找不到 DLL、DLL 初始化失败
 OUTPUT = 64 << 20                                   # 输出上限，与共用约定相同
 
@@ -83,7 +81,7 @@ if WINDOWS:
         p = None
         try:
             # 先挂起，放进受限的作业里再开始运行
-            p = subprocess.Popen(argv, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd,
+            p = subprocess.Popen(argv, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=cwd,
                                  env=_environment(), creationflags=0x4 | 0x08000000)
             if not _k.AssignProcessToJobObject(job, int(p._handle)):
                 raise OSError(ctypes.get_last_error(), "无法限制内存，已停止运行")
@@ -95,11 +93,8 @@ if WINDOWS:
             raise
         return p, job
 
-    def _finish(job, mb):
-        info = _Extended()
-        _k.QueryInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info), None)
+    def _finish(job):
         _k.CloseHandle(job)
-        return info.PeakProcessMemoryUsed >= (mb << 20) * NEAR
 else:
     import resource
 
@@ -110,36 +105,33 @@ else:
             resource.setrlimit(resource.RLIMIT_CPU, (int(seconds) + 2,) * 2)
             resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
             resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        return subprocess.Popen(argv, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd,
+        return subprocess.Popen(argv, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=cwd,
                                 env=_environment(), preexec_fn=limit), None
 
-    def _finish(job, mb):
-        # 申请失败的内存不计入峰值，用量接近限制后也可能因其他错误崩溃，所以不按峰值推断
-        return False
+    def _finish(job):
+        pass
 
 
-def _verdict(code, near, err=b""):
-    """按退出码判定。near：内存峰值是否接近限制；err：错误输出的末尾。程序自行返回非零时不算内存不足。"""
+def output_limit(answer=0):
+    """输出上限的字节数。answer 是答案文件的字节数。"""
+    return max(OUTPUT, 2 * answer)
+
+
+def _verdict(code):
+    """按退出码判定自行结束的程序。申请内存失败而崩溃也是 RE；可用内存直接受限，用量不会超过限制，所以不产生 MLE。"""
     if code == 0:
         return "OK"
-    if WINDOWS:
-        code &= 0xFFFFFFFF
-        if code in NOT_STARTED:
-            return "SE"
-        crashed = code >= 0x80000000 or code == 3       # 3 是 abort
-    else:
-        crashed = code < 0
-    return "MLE" if WINDOWS and code in NO_MEMORY or crashed and (near or b"std::bad_alloc" in err) else "RE"
+    return "SE" if WINDOWS and code & 0xFFFFFFFF in NOT_STARTED else "RE"
 
 
-def run(argv, text="", seconds=2.0, mb=256, cwd=None):
-    """运行 argv，text 作为标准输入。"""
+def run(argv, text="", seconds=2.0, mb=256, cwd=None, output=OUTPUT):
+    """运行 argv，text 作为标准输入。output 是输出上限的字节数。"""
     with tempfile.TemporaryFile() as f:
         f.write(text.encode() if isinstance(text, str) else text)
         f.seek(0)
         begin = time.perf_counter()
         p, job = _start([str(a) for a in argv], f, cwd, mb, seconds)
-        out, err, over = bytearray(), bytearray(), []
+        out, over = bytearray(), []
 
         def read():
             while True:
@@ -147,23 +139,14 @@ def run(argv, text="", seconds=2.0, mb=256, cwd=None):
                 if not part:
                     return
                 out.extend(part)
-                if len(out) > OUTPUT:
+                if len(out) > output:
                     over.append(1)
                     p.kill()
                     del out[1 << 20:]       # 只用于显示，不必全部保留
                     return
 
-        def read_errors():
-            while True:
-                part = p.stderr.read1(65536)
-                if not part:
-                    return
-                err.extend(part)
-                del err[:-4096]
-
-        readers = [threading.Thread(target=f, daemon=True) for f in (read, read_errors)]
-        for t in readers:
-            t.start()
+        t = threading.Thread(target=read, daemon=True)
+        t.start()
         late = False
         try:
             p.wait(seconds)
@@ -172,10 +155,8 @@ def run(argv, text="", seconds=2.0, mb=256, cwd=None):
             p.kill()
             p.wait()
         ms = round((time.perf_counter() - begin) * 1000)
-        for t in readers:
-            t.join(5)
+        t.join(5)
         p.stdout.close()
-        p.stderr.close()
-        near = _finish(job, mb)
-    status = "OLE" if over else "TLE" if late else _verdict(p.returncode, near, err)
+        _finish(job)
+    status = "OLE" if over else "TLE" if late else _verdict(p.returncode)
     return Result(status, out.decode("utf-8", "replace"), ms)
