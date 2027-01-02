@@ -2,7 +2,7 @@
 
   algotrace-<版本>.tgz   更新包，内容取自当前提交，不含测试、网页源码和文档图片
   algotrace-update.json  版本、摘要和签名，供算迹检查新版本
-  notes.md               该版本的更新日志，用作 Release 的说明，不上传
+  notes.md               该版本的更新日志，用作 Release 的说明，不上传。其中的相对链接改为该版本在 GitHub 上的地址
 
 私钥从环境变量 UPDATE_SIGNING_KEY 读取。需要 git 和 openssl。
 """
@@ -10,6 +10,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -46,7 +47,8 @@ def make(folder, key, version=__version__):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"algotrace-{version}.tgz").write_bytes(data)
     (folder / update.INFO).write_text(json.dumps(info) + "\n", "utf-8")
-    (folder / "notes.md").write_text(notes[0]["text"] + "\n", "utf-8")
+    text = re.sub(r"\]\((?!https?:|#)", f"](https://github.com/{update.REPO}/blob/v{version}/", notes[0]["text"])
+    (folder / "notes.md").write_text(text + "\n", "utf-8")
     return folder
 
 

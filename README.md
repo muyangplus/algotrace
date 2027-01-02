@@ -48,7 +48,7 @@
 
 需要 Python 3.9 或更高版本，没有必须安装的第三方依赖。
 
-首先取得程序：在[发布页](https://github.com/muyangplus/algotrace/releases/latest)下载 `algotrace-<版本>.zip`（0.2.1 及更早的版本为 Source code (zip)）并解压。以下命令均在解压后的文件夹中运行。
+首先取得程序：在[发布页](https://github.com/muyangplus/algotrace/releases/latest)下载 Source code (zip) 并解压。以下命令均在解压后的文件夹中运行。
 
 也可以使用 Git 取得最新的 `main`，其中可能包含尚未发布的改动：
 
