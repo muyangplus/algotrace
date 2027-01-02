@@ -64,6 +64,7 @@ class Verdict(unittest.TestCase):
     def judge(self, case, windows, seconds, mb):
         class Process:
             stdout = io.BytesIO(b"x" * (sandbox.OUTPUT + 1 if case["output_exceeded"] else 1))
+            stderr = io.BytesIO(b"what():  std::bad_alloc" if case.get("no_memory") else b"")
             returncode = END[windows][case["end"]]
 
             def wait(self, limit=None):
@@ -73,7 +74,7 @@ class Verdict(unittest.TestCase):
             def kill(self):
                 pass
         with mock.patch.multiple(sandbox, WINDOWS=windows, _start=lambda *a: (Process(), None),
-                                 _finish=lambda job, mb: case["peak_mb"] >= mb * sandbox.NEAR):
+                                 _finish=lambda job, mb: windows and case["peak_mb"] >= mb * sandbox.NEAR):
             return sandbox.run(["prog"], seconds=seconds, mb=mb).status
 
     def test_order(self):

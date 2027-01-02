@@ -1,5 +1,5 @@
 {
- "说明": "一个测试点运行后的判定，还没有比较输出。end：ok 退出码 0，exit1 退出码 1，crash 崩溃或 abort，not_started 系统没能启动程序。killed 是超时后被强制结束",
+ "说明": "一个测试点运行后的判定，还没有比较输出。end：ok 退出码 0，exit1 退出码 1，crash 崩溃或 abort，not_started 系统没能启动程序。killed 是超时后被强制结束。no_memory 表示有分配失败的证据，如错误输出中有 std::bad_alloc",
  "limit_ms": 1000,
  "limit_mb": 256,
  "cases": [
@@ -115,7 +115,29 @@
    "end": "crash",
    "output_exceeded": false,
    "killed": false,
-   "expect": "MLE"
+   "expect": "MLE",
+   "no_memory": true
+  },
+  {
+   "skip": [
+    {
+     "program": "at",
+     "system": "Windows",
+     "why": "Windows 上另按峰值推断，崩溃且峰值达到限制的 90% 时判 MLE，可能误判"
+    },
+    {
+     "program": "ag",
+     "system": "Windows",
+     "why": "Windows 上另按峰值推断，崩溃且峰值达到限制的 90% 时判 MLE，可能误判"
+    }
+   ],
+   "name": "崩溃，峰值达到限制的 95%，没有分配失败的证据",
+   "time_ms": 100,
+   "peak_mb": 243.2,
+   "end": "crash",
+   "output_exceeded": false,
+   "killed": false,
+   "expect": "RE"
   },
   {
    "name": "返回 1，峰值达到限制的 95%",
