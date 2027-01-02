@@ -151,12 +151,12 @@ def run(argv, text="", seconds=2.0, mb=256, cwd=None, output=OUTPUT):
         try:
             p.wait(seconds)
         except subprocess.TimeoutExpired:
-            late = True
+            late = not over         # 先超时的判 TLE，先输出过多的判 OLE
             p.kill()
             p.wait()
         ms = round((time.perf_counter() - begin) * 1000)
         t.join(5)
         p.stdout.close()
         _finish(job)
-    status = "OLE" if over else "TLE" if late else _verdict(p.returncode)
+    status = "TLE" if late else "OLE" if over else _verdict(p.returncode)
     return Result(status, out.decode("utf-8", "replace"), ms)
