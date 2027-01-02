@@ -1,0 +1,547 @@
+{
+ "version": 2,
+ "date": "2027-01-02",
+ "说明": "三个程序共用约定的测试样例。各程序复制一份写进自己的测试，约定有改动时 version 加 1。",
+ "access": {
+  "说明": "令牌：权限名称的写法，以及各种令牌的结果。expect 是约定中的情况代码，见 errors.json",
+  "permission_name": "^[a-z]+(_[a-z]+)*$",
+  "read_prefix": "read_",
+  "tokens": [
+   {
+    "name": "没有设置环境变量",
+    "token": null,
+    "expect": "ok"
+   },
+   {
+    "name": "环境变量为空",
+    "token": "",
+    "expect": "token_invalid"
+   },
+   {
+    "name": "不存在的令牌",
+    "token": "not-a-token",
+    "expect": "token_invalid"
+   }
+  ],
+  "self_fields": [
+   "name",
+   "permissions",
+   "expires_at"
+  ]
+ },
+ "errors": {
+  "说明": "同一种情况的错误代码。http 和 server 是网络接口的状态码和代码，local 和 exit 是本机命令的代码和退出码。local 为 null 表示不是错误",
+  "cases": [
+   {
+    "case": "token_invalid",
+    "http": 401,
+    "server": "access_token_invalid",
+    "local": "token",
+    "exit": 1
+   },
+   {
+    "case": "token_expired",
+    "http": 401,
+    "server": "access_token_expired",
+    "local": "token-expired",
+    "exit": 1
+   },
+   {
+    "case": "permission_denied",
+    "http": 403,
+    "server": "forbidden",
+    "local": "forbidden",
+    "exit": 1
+   },
+   {
+    "case": "out_of_scope",
+    "http": 403,
+    "server": "access_token_scope",
+    "local": "scope",
+    "exit": 1
+   },
+   {
+    "case": "confirm_required",
+    "http": 409,
+    "server": "confirmation_required",
+    "local": null,
+    "exit": 0
+   },
+   {
+    "case": "confirm_changed",
+    "http": 409,
+    "server": "confirmation_changed",
+    "local": "changed",
+    "exit": 1
+   },
+   {
+    "case": "bad_request",
+    "http": 422,
+    "server": "validation_error",
+    "local": "usage",
+    "exit": 2
+   },
+   {
+    "case": "not_found",
+    "http": 404,
+    "server": "not_found",
+    "local": "usage",
+    "exit": 2
+   }
+  ]
+ },
+ "confirm": {
+  "说明": "先预演再确认。code 中 latest 是最近一次预演给的确认码。expect：preview 只预演，done 已执行，changed 未执行并返回新的预演",
+  "cases": [
+   {
+    "name": "不带确认码",
+    "steps": [
+     {
+      "code": null,
+      "expect": "preview"
+     }
+    ]
+   },
+   {
+    "name": "带正确的确认码",
+    "steps": [
+     {
+      "code": null,
+      "expect": "preview"
+     },
+     {
+      "code": "latest",
+      "expect": "done"
+     }
+    ]
+   },
+   {
+    "name": "编造的确认码",
+    "steps": [
+     {
+      "code": "made-up-code",
+      "expect": "changed"
+     }
+    ]
+   },
+   {
+    "name": "确认码用于另一个请求",
+    "steps": [
+     {
+      "code": null,
+      "expect": "preview"
+     },
+     {
+      "code": "latest",
+      "other_request": true,
+      "expect": "changed"
+     }
+    ]
+   }
+  ]
+ },
+ "package": {
+  "说明": "题目包清单 syncoj-problems.json 能否读取。expect：ok，或整包错误代码",
+  "cases": [
+   {
+    "name": "版本 1",
+    "manifest": {
+     "format": "syncoj-judge",
+     "version": 1,
+     "problems": []
+    },
+    "expect": "ok"
+   },
+   {
+    "name": "版本 2",
+    "manifest": {
+     "format": "syncoj-judge",
+     "version": 2,
+     "problems": []
+    },
+    "expect": "ok"
+   },
+   {
+    "name": "版本 3，能力都认识",
+    "manifest": {
+     "format": "syncoj-judge",
+     "version": 3,
+     "requires": [
+      "subtask_rules",
+      "stack_limit",
+      "problem_files"
+     ],
+     "problems": []
+    },
+    "expect": "ok"
+   },
+   {
+    "name": "版本 3，没有写 requires",
+    "manifest": {
+     "format": "syncoj-judge",
+     "version": 3,
+     "problems": []
+    },
+    "expect": "bad_manifest"
+   },
+   {
+    "name": "版本 3，有不认识的能力",
+    "manifest": {
+     "format": "syncoj-judge",
+     "version": 3,
+     "requires": [
+      "future_feature"
+     ],
+     "problems": []
+    },
+    "expect": "version_unsupported"
+   },
+   {
+    "name": "更高的版本",
+    "manifest": {
+     "format": "syncoj-judge",
+     "version": 99,
+     "requires": [],
+     "problems": []
+    },
+    "expect": "version_unsupported"
+   },
+   {
+    "name": "其他格式",
+    "manifest": {
+     "format": "other",
+     "version": 1,
+     "problems": []
+    },
+    "expect": "bad_manifest"
+   }
+  ]
+ },
+ "encoding": {
+  "说明": "代码原文（Base64）的文字编码。text 为 null 表示不能识别，要提示，不能用乱码代替",
+  "cases": [
+   {
+    "name": "UTF-8",
+    "data": "Ly8g5rGC5ZKMCmludCBtYWluKCl7fQo=",
+    "text": "// 求和\nint main(){}\n"
+   },
+   {
+    "name": "UTF-8 带 BOM",
+    "data": "77u/Ly8g5rGC5ZKMCmludCBtYWluKCl7fQo=",
+    "text": "// 求和\nint main(){}\n"
+   },
+   {
+    "name": "GBK",
+    "data": "Ly8gx/O6zQppbnQgbWFpbigpe30K",
+    "text": "// 求和\nint main(){}\n"
+   },
+   {
+    "name": "纯英文",
+    "data": "aW50IG1haW4oKXt9Cg==",
+    "text": "int main(){}\n"
+   },
+   {
+    "name": "空文件",
+    "data": "",
+    "text": ""
+   },
+   {
+    "name": "都不能识别",
+    "data": "//8AgQ==",
+    "text": null
+   }
+  ]
+ },
+ "verdict": {
+  "说明": "一个测试点运行后的判定，还没有比较输出。end：ok 退出码 0，exit1 退出码 1，crash 崩溃或 abort，not_started 系统未能启动程序。killed 是超时后被强制结束。stderr 是程序的错误输出，language 不写时为 cpp。output_exceeded 表示输出超过 output_limit_mb",
+  "limit_ms": 1000,
+  "limit_mb": 256,
+  "output_limit_mb": 64,
+  "cases": [
+   {
+    "name": "正常结束",
+    "time_ms": 100,
+    "peak_mb": 10,
+    "end": "ok",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "OK"
+   },
+   {
+    "name": "恰好等于时限",
+    "time_ms": 1000,
+    "peak_mb": 10,
+    "end": "ok",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "OK"
+   },
+   {
+    "name": "恰好等于内存限制",
+    "time_ms": 100,
+    "peak_mb": 256,
+    "end": "ok",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "OK"
+   },
+   {
+    "name": "跑完但超过时限",
+    "time_ms": 1100,
+    "peak_mb": 10,
+    "end": "ok",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "TLE"
+   },
+   {
+    "name": "超时被强制结束",
+    "time_ms": 2000,
+    "peak_mb": 10,
+    "end": "crash",
+    "output_exceeded": false,
+    "killed": true,
+    "expect": "TLE"
+   },
+   {
+    "name": "超过时限并崩溃",
+    "time_ms": 1100,
+    "peak_mb": 10,
+    "end": "crash",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "TLE"
+   },
+   {
+    "name": "超过内存限制",
+    "time_ms": 100,
+    "peak_mb": 300,
+    "end": "ok",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "MLE"
+   },
+   {
+    "name": "同时超过时限和内存限制",
+    "time_ms": 1100,
+    "peak_mb": 300,
+    "end": "ok",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "TLE"
+   },
+   {
+    "name": "超过内存限制并崩溃",
+    "time_ms": 100,
+    "peak_mb": 300,
+    "end": "crash",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "MLE"
+   },
+   {
+    "name": "分配内存失败而崩溃，峰值达到限制的 95%",
+    "time_ms": 100,
+    "peak_mb": 243.2,
+    "end": "crash",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "MLE",
+    "language": "cpp",
+    "stderr": "terminate called after throwing an instance of 'std::bad_alloc'\n  what():  std::bad_alloc\n"
+   },
+   {
+    "name": "崩溃，峰值达到限制的 95%，没有分配失败的证据",
+    "time_ms": 100,
+    "peak_mb": 243.2,
+    "end": "crash",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "RE"
+   },
+   {
+    "name": "C++ 一次申请过多，std::bad_alloc，峰值较小",
+    "time_ms": 100,
+    "peak_mb": 10,
+    "end": "crash",
+    "output_exceeded": false,
+    "killed": false,
+    "language": "cpp",
+    "stderr": "terminate called after throwing an instance of 'std::bad_alloc'\n  what():  std::bad_alloc\n",
+    "expect": "MLE"
+   },
+   {
+    "name": "Python 抛出 MemoryError，峰值较小",
+    "time_ms": 100,
+    "peak_mb": 10,
+    "end": "exit1",
+    "output_exceeded": false,
+    "killed": false,
+    "language": "python",
+    "stderr": "Traceback (most recent call last):\n  File \"a.py\", line 1, in <module>\n    a = bytearray(1 << 32)\nMemoryError\n",
+    "expect": "MLE"
+   },
+   {
+    "name": "Java 抛出 OutOfMemoryError，峰值较小",
+    "time_ms": 100,
+    "peak_mb": 10,
+    "end": "exit1",
+    "output_exceeded": false,
+    "killed": false,
+    "language": "java",
+    "stderr": "Exception in thread \"main\" java.lang.OutOfMemoryError: Java heap space\n\tat Main.main(Main.java:3)\n",
+    "expect": "MLE"
+   },
+   {
+    "name": "返回 1，峰值达到限制的 95%",
+    "time_ms": 100,
+    "peak_mb": 243.2,
+    "end": "exit1",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "RE"
+   },
+   {
+    "name": "崩溃，内存用得不多",
+    "time_ms": 100,
+    "peak_mb": 10,
+    "end": "crash",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "RE"
+   },
+   {
+    "name": "返回 1",
+    "time_ms": 100,
+    "peak_mb": 10,
+    "end": "exit1",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "RE"
+   },
+   {
+    "name": "输出过多",
+    "time_ms": 100,
+    "peak_mb": 10,
+    "end": "crash",
+    "output_exceeded": true,
+    "killed": false,
+    "expect": "OLE"
+   },
+   {
+    "name": "输出过多，同时超过时限",
+    "time_ms": 1100,
+    "peak_mb": 10,
+    "end": "crash",
+    "output_exceeded": true,
+    "killed": false,
+    "expect": "OLE"
+   },
+   {
+    "name": "系统没能启动程序",
+    "time_ms": 100,
+    "peak_mb": 10,
+    "end": "not_started",
+    "output_exceeded": false,
+    "killed": false,
+    "expect": "SE"
+   }
+  ]
+ },
+ "compare": {
+  "说明": "没有 checker 时的输出比较。mode 是 compare_mode，same 为输出正确",
+  "cases": [
+   {
+    "name": "完全相同",
+    "output": "1 2\n",
+    "answer": "1 2\n",
+    "mode": "both",
+    "same": true
+   },
+   {
+    "name": "行末空格",
+    "output": "1 2  \n",
+    "answer": "1 2\n",
+    "mode": "both",
+    "same": true
+   },
+   {
+    "name": "行末制表符",
+    "output": "1 2\t\n",
+    "answer": "1 2\n",
+    "mode": "both",
+    "same": true
+   },
+   {
+    "name": "缺少文末换行",
+    "output": "1 2",
+    "answer": "1 2\n",
+    "mode": "both",
+    "same": true
+   },
+   {
+    "name": "多余的文末空行",
+    "output": "1 2\n\n\n",
+    "answer": "1 2\n",
+    "mode": "both",
+    "same": true
+   },
+   {
+    "name": "Windows 换行",
+    "output": "1\r\n2\r\n",
+    "answer": "1\n2\n",
+    "mode": "both",
+    "same": true
+   },
+   {
+    "name": "行首空格",
+    "output": "  1 2\n",
+    "answer": "1 2\n",
+    "mode": "both",
+    "same": false
+   },
+   {
+    "name": "数字间多一个空格",
+    "output": "1  2\n",
+    "answer": "1 2\n",
+    "mode": "both",
+    "same": false
+   },
+   {
+    "name": "中间多一个空行",
+    "output": "1\n\n2\n",
+    "answer": "1\n2\n",
+    "mode": "both",
+    "same": false
+   },
+   {
+    "name": "严格比较，行末空格",
+    "output": "1 2 \n",
+    "answer": "1 2\n",
+    "mode": "strict",
+    "same": false
+   },
+   {
+    "name": "严格比较，Windows 换行",
+    "output": "1\r\n",
+    "answer": "1\n",
+    "mode": "strict",
+    "same": true
+   },
+   {
+    "name": "只忽略行末空格，缺少文末换行",
+    "output": "1",
+    "answer": "1\n",
+    "mode": "trailing_spaces",
+    "same": false
+   },
+   {
+    "name": "只忽略文末空行，行末空格",
+    "output": "1 \n",
+    "answer": "1\n",
+    "mode": "trailing_newlines",
+    "same": false
+   }
+  ]
+ }
+}

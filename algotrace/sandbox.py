@@ -18,7 +18,7 @@ Result = namedtuple("Result", "status out ms")      # status: OK TLE MLE RE OLE 
 NEAR = 0.9                                          # 仅用于 Windows：崩溃时内存峰值达到限制的这一比例，视为内存不足
 NO_MEMORY = {0xC0000017, 0xC000012D}                # Windows：内存不足、提交内存超过上限
 NOT_STARTED = {0xC0000135, 0xC0000142}              # Windows：找不到 DLL、DLL 初始化失败
-OUTPUT = 16 << 20
+OUTPUT = 64 << 20                                   # 输出上限，与共用约定相同
 
 RISKY = [
     (r"\b(?:system|_?popen|_?w?exec[lv]p?e?|_?spawn[lv]p?e?|fork|vfork|WinExec|ShellExecute\w*|CreateProcess\w*|LoadLibrary\w*|dlopen|syscall)\s*\(", "启动其他程序"),
@@ -150,6 +150,7 @@ def run(argv, text="", seconds=2.0, mb=256, cwd=None):
                 if len(out) > OUTPUT:
                     over.append(1)
                     p.kill()
+                    del out[1 << 20:]       # 只用于显示，不必全部保留
                     return
 
         def read_errors():
