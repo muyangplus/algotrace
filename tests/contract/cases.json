@@ -253,7 +253,7 @@
   ]
  },
  "verdict": {
-  "说明": "一个测试点运行后的判定，还没有比较输出。end：ok 退出码 0，exit1 退出码 1，crash 崩溃或 abort，not_started 系统未能启动程序。killed 是超时后被强制结束。stderr 是程序的错误输出，language 不写时为 cpp。output_exceeded 表示输出超过上限。output_limits 是答案文件大小与输出上限的关系，单位 MB",
+  "说明": "一个测试点运行后的判定，还没有比较输出。end：ok 退出码 0，exit1 退出码 1，crash 崩溃或 abort，not_started 系统未能启动程序。killed 是超时后被强制结束。stderr 是程序的错误输出，language 不写时为 cpp。output_exceeded 表示输出超过上限。output_limits 是答案文件大小与输出上限的关系，单位 MB。pending 表示建议的结果，尚未确认",
   "limit_ms": 1000,
   "limit_mb": 256,
   "output_limits": [
@@ -372,7 +372,8 @@
     "end": "crash",
     "output_exceeded": false,
     "killed": false,
-    "expect": "MLE"
+    "expect": "MLE",
+    "pending": true
    },
    {
     "name": "超过内存限制并返回 1",
@@ -381,7 +382,8 @@
     "end": "exit1",
     "output_exceeded": false,
     "killed": false,
-    "expect": "MLE"
+    "expect": "MLE",
+    "pending": true
    },
    {
     "name": "超过时限和内存限制后崩溃",
@@ -390,7 +392,8 @@
     "end": "crash",
     "output_exceeded": false,
     "killed": false,
-    "expect": "MLE"
+    "expect": "MLE",
+    "pending": true
    },
    {
     "name": "分配内存失败而崩溃，峰值达到限制的 95%",
@@ -443,7 +446,8 @@
     "killed": false,
     "language": "java",
     "stderr": "Exception in thread \"main\" java.lang.OutOfMemoryError: Java heap space\n\tat Main.main(Main.java:3)\n",
-    "expect": "MLE"
+    "expect": "MLE",
+    "pending": true
    },
    {
     "name": "返回 1，峰值达到限制的 95%",
@@ -506,7 +510,8 @@
     "end": "not_started",
     "output_exceeded": false,
     "killed": false,
-    "expect": "SE"
+    "expect": "SE",
+    "pending": true
    }
   ]
  },
