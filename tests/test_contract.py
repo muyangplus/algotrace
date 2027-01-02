@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -18,10 +19,10 @@ END = {True: {"ok": 0, "exit1": 1, "crash": 0xC0000005, "not_started": 0xC000013
 
 
 def skipped(case, windows):
-    """算迹不会遇到的情况：可用内存直接受限，峰值不会超过限制；到达时限即结束程序；只运行 C 和 C++；Linux 上启动失败时抛出异常。"""
+    """算迹不会遇到的情况：可用内存直接受限，峰值不会超过限制；只运行 C 和 C++；输出超限时立即结束程序；Linux 上启动失败时抛出异常。"""
     data = DATA["verdict"]
     return (case["peak_mb"] > data["limit_mb"] or case.get("language", "cpp") != "cpp"
-            or case["time_ms"] > data["limit_ms"] and case["end"] != "ok" and not case["killed"] and not case["output_exceeded"]
+            or case["killed"] and case["output_exceeded"]
             or not windows and case["end"] == "not_started")
 
 
@@ -63,18 +64,28 @@ class Token(Base):
         self.assertIsNone(mcp.Server(self.root).permissions())
 
 
+class Output(io.BytesIO):
+    """超过时限的样例，输出在时限之后才到。"""
+    def read1(self, size=-1):
+        if self.ready:
+            self.ready.wait()
+        return super().read1(size)
+
+
 class Verdict(unittest.TestCase):
     def judge(self, case, windows, seconds, mb):
         class Process:
-            stdout = io.BytesIO(b"x" * (sandbox.OUTPUT + 1 if case["output_exceeded"] else 1))
+            ended = threading.Event()
+            stdout = Output(b"x" * (sandbox.OUTPUT + 1 if case["output_exceeded"] else 1))
+            stdout.ready = ended if case["time_ms"] > seconds * 1000 else None
             returncode = END[windows][case["end"]]
 
             def wait(self, limit=None):
-                if limit and (case["killed"] or case["time_ms"] > seconds * 1000) and not case["output_exceeded"]:
+                if limit and case["time_ms"] > seconds * 1000:
                     raise subprocess.TimeoutExpired("prog", limit)
 
             def kill(self):
-                pass
+                self.ended.set()
         with mock.patch.multiple(sandbox, WINDOWS=windows, _start=lambda *a: (Process(), None),
                                  _finish=lambda job: None):
             return sandbox.run(["prog"], seconds=seconds, mb=mb).status
