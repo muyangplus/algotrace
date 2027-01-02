@@ -502,7 +502,9 @@ class Package(unittest.TestCase):
                 release_assets.make(d / "out", key, version)
                 info, data = update.parse_info((d / "out" / update.INFO).read_bytes()), (d / "out" / f"algotrace-{version}.tgz").read_bytes()
             self.assertTrue(info["version"] == version and signature.matches(data, info["integrity"]))
-            self.assertTrue((d / "out" / "notes.md").read_text("utf-8").strip())
+            notes = (d / "out" / "notes.md").read_text("utf-8")
+            self.assertTrue(notes.strip())
+            self.assertFalse([x for x in re.findall(r"\]\(([^)]+)\)", notes) if not x.startswith(("https:", "#"))])      # Release 页面上打不开相对链接
             names = Updater(d).unpack(data)
             self.assertTrue({"algotrace/start.py", "algotrace/skills/algotrace/SKILL.md", "docs/installation.md", "CHANGELOG.md", "dsh/host.js", "package.json"} <= set(names), names)
             self.assertFalse([n for n in names if n.startswith(("tests/", "web/", "docs/images/"))])
