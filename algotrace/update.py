@@ -36,7 +36,7 @@ REPO = "muyangplus/algotrace"
 ROOTS = {"site": "https://www.muyangplus.top/dl/", "github": "https://github.com/"}
 NAMES = {"site": "官网", "github": "GitHub"}
 DIRECT = [(i, i, n, "{url}") for i, n in NAMES.items()]
-INFO = "algotrace-update.json"
+INFO = "algotrace-update.json"       # 官网的同一内容写在 version.json 中，可以另有其他字段
 PAGE = f"{ROOTS['github']}{REPO}/releases/latest"
 LINES = "https://www.muyangplus.top/dl/lines.json"
 BUILT_IN = Path(__file__).with_name("lines.json")
@@ -242,7 +242,7 @@ class Updater:
         """版本信息的地址；指定版本时为安装包的地址。"""
         _, source, _, shape = line
         file = f"algotrace-{version}.tgz" if version else INFO
-        path = {"site": f"algotrace/{file}", "github": f"{REPO}/releases/{f'download/v{version}' if version else 'latest/download'}/{file}"}[source]
+        path = {"site": f"algotrace/release/{file if version else 'version.json'}", "github": f"{REPO}/releases/{f'download/v{version}' if version else 'latest/download'}/{file}"}[source]
         return shape.replace("{url}", self.roots[source] + path).replace("{path}", path)
 
     def refresh_lines(self):
@@ -323,7 +323,7 @@ class Updater:
 
         def one(line):
             try:
-                answers.put((line, parse_info(self.read(self.address(line), 65536, 8)), None))
+                answers.put((line, parse_info(self.read(self.address(line), 1 << 18, 8)), None))
             except Exception as e:
                 answers.put((line, None, e))
         for x in lines:

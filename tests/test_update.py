@@ -85,8 +85,8 @@ class Lines:
                     body = None
                 elif self.path.endswith(f"/algotrace-{version}.tgz"):
                     body = data[:-1] + b"x" if name in me.bad else data
-                elif self.path.endswith("/algotrace-update.json"):
-                    body = json.dumps({"version": version, **info}).encode()
+                elif self.path.endswith(("/site/algotrace/release/version.json", "/algotrace-update.json")):
+                    body = json.dumps({"schema": 1, "version": version, "files": [], **info}).encode()
                 else:
                     body = None
                 self.send_response(404 if body is None else 200)
@@ -250,7 +250,8 @@ class Zip(Base):
             self.assertEqual(self.u.ways("1.2.3")[0][0], "GitHub")
         address = {x[0]: (self.u.address(x), self.u.address(x, "1.2.3")) for x in self.u.every()}
         self.assertEqual(address["ghfast.top"][1], "https://ghfast.top/https://github.com/muyangplus/algotrace/releases/download/v1.2.3/algotrace-1.2.3.tgz")
-        self.assertEqual(address["site"][0], "https://www.muyangplus.top/dl/algotrace/algotrace-update.json")
+        self.assertEqual(address["site"][1], "https://www.muyangplus.top/dl/algotrace/release/algotrace-1.2.3.tgz")
+        self.assertEqual(address["site"][0], "https://www.muyangplus.top/dl/algotrace/release/version.json")
         for bad in ("http://a.com/{url}", "https://a.com/x", "https://u@a.com/{url}", "https://a.com:1/{url}"):
             text = json.loads(update.BUILT_IN.read_text("utf-8"))
             next(s for s in text["sources"] if s["id"] == "github")["mirrors"][0]["urls"]["release"] = bad
