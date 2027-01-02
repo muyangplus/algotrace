@@ -21,6 +21,8 @@ export const s = {
   beside: false,
   /** 算迹被嵌在别的网页里时不显示导航。 */
   bare: false,
+  /** 手动展开或收起导航栏后的选择。「题目」页内嵌算砚时另记，离开后恢复。 */
+  wide: {} as { desk?: boolean; page?: boolean },
   R: null as Data,
   route: { group: '', page: '', args: [] as string[] },
   contests: [] as Data[],
