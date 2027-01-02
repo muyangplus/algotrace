@@ -75,13 +75,13 @@ class Saving(Base):
         self.assertIsNone(self.vault.get("oj", SITE))
         self.assertFalse(self.home.exists())        # 不保存就不写任何东西
         self.vault.put("oj", SITE, {"username": "t", "password": PASSWORD})
-        self.vault.put("api", "https://a.example", "k1")
-        self.vault.put("api", "https://a.example", "k2")
+        self.vault.put("api", "https://a.example", "key-one")
+        self.vault.put("api", "https://a.example", "key-two")
         text = self.vault.path.read_text("utf-8")
-        for word in (PASSWORD, "k1", "k2", json.dumps(PASSWORD)):
+        for word in (PASSWORD, "key-one", "key-two", json.dumps(PASSWORD)):
             self.assertNotIn(word, text)
         again = Vault(self.root)
-        self.assertEqual((again.get("oj", SITE)["password"], again.get("api", "https://a.example")), (PASSWORD, "k2"))
+        self.assertEqual((again.get("oj", SITE)["password"], again.get("api", "https://a.example")), (PASSWORD, "key-two"))
         self.assertEqual([x["slot"] for x in again.show()["list"]], [SITE, "https://a.example"])
         if os.name != "nt":
             self.assertEqual((self.home / "secret.key").stat().st_mode & 0o777, 0o600)
@@ -155,18 +155,18 @@ class Saving(Base):
 class Keys(Base):
     def test_remember(self):
         way, base = Way(path=self.root / "private" / "engine.json", vault=self.vault), providers.PRESETS["deepseek"]["base"]
-        way.change({"engine": "api", "base": base, "key": "k1", "model": "m"})
+        way.change({"engine": "api", "base": base, "key": "key-one", "model": "m"})
         self.assertFalse(self.vault.path.exists())      # 没有选择就不保存
         way.change({"remember": True})
-        self.assertNotIn("k1", json.dumps(way.show()) + way.path.read_text("utf-8"))
+        self.assertNotIn("key-one", json.dumps(way.show()) + way.path.read_text("utf-8"))
         again = Way(path=way.path, vault=Vault(self.root))
-        self.assertEqual((again.key(), again.show()["saved"], again.show()["key"]), ("k1", [base], True))
+        self.assertEqual((again.key(), again.show()["saved"], again.show()["key"]), ("key-one", [base], True))
         self.assertEqual(Way(path=way.path).key(), "")      # 对外接口和 MCP 不提供
         again.change({"base": "https://other.example", "remember": True})
         self.assertEqual(again.key(), "")       # 换了地址，不把原来的密钥发过去
         again.change({"base": base, "remember": False})
-        self.assertEqual((again.key(), again.saved(base)), ("k1", False))       # 本次仍可使用
-        again.change({"key": "k2", "remember": True})
+        self.assertEqual((again.key(), again.saved(base)), ("key-one", False))       # 本次仍可使用
+        again.change({"key": "key-two", "remember": True})
         self.vault.protect("first-master")
         locked = Way(path=way.path, vault=Vault(self.root))
         with self.assertRaisesRegex(ModelError, "主密码"):
