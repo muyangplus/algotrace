@@ -11,7 +11,9 @@ import sys
 from pathlib import Path
 
 from . import __version__, api
+from .busy import using
 from .tokens import Refused, Tokens
+from .update import Updater
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 TEXT, CONTEST = {"type": "string"}, {"type": "string", "description": "比赛编号，见 algotrace_contests"}
@@ -72,7 +74,8 @@ class Server:
             return "没有该工具，或参数名称不正确", True
         if key == "save_review":
             given = {**given, "by": self.client}
-        answer, code = api.call(self.root, TOOLS[key][0], json.dumps(given), self.token)
+        with using("call"):
+            answer, code = api.call(self.root, TOOLS[key][0], json.dumps(given), self.token)
         return plain(answer), bool(code)
 
     def answer(self, method, params):
@@ -125,6 +128,7 @@ def main(argv):
     ap.add_argument("--root", default="data", help="存放比赛的文件夹，默认 data")
     args = ap.parse_args(argv)
     out, server = sys.stdout.buffer, Server(Path(args.root).resolve(), os.environ.get(api.VARIABLE))
+    Updater().start(silent=True)
     with contextlib.redirect_stdout(sys.stderr):        # 标准输出只能有协议内容
         for line in sys.stdin.buffer:
             if line.strip():

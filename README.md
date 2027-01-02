@@ -48,7 +48,7 @@
 
 需要 Python 3.9 或更高版本，没有必须安装的第三方依赖。
 
-首先取得程序：在[发布页](https://github.com/muyangplus/algotrace/releases/latest)下载 Source code (zip) 并解压。以下命令均在解压后的文件夹中运行。
+首先取得程序：在[发布页](https://github.com/muyangplus/algotrace/releases/latest)下载 `algotrace-<版本>.zip`（0.2.1 及更早的版本为 Source code (zip)）并解压。以下命令均在解压后的文件夹中运行。
 
 也可以使用 Git 取得最新的 `main`，其中可能包含尚未发布的改动：
 
@@ -87,7 +87,7 @@ python -m algotrace web
 
 | 文档 | 内容 |
 |---|---|
-| [安装与更新](docs/installation.md) | 安装、更新、数据位置、备份和卸载 |
+| [安装与更新](docs/installation.md) | 安装、自动更新、数据位置、备份和卸载 |
 | [取得比赛数据](docs/getting-data.md) | 登录 HOJ、Hydro 导出文件、使用令牌从算衡取得、所需权限、文件位置、去除身份信息的方法 |
 | [保存密码和密钥](docs/credentials.md) | 加密保存 OJ 密码、算衡令牌和 API 密钥，主密码，能够防范和无法防范的情况 |
 | [时段分数图](docs/timeline.md) | 查看方法、与榜单核对、支持的赛制和限制 |
@@ -127,6 +127,7 @@ python -m algotrace web
 | 备赛和日常训练 | 已有自动测试。**尚未使用多场真实比赛验证** |
 | 学生个人使用 | 已有自动测试，已使用模拟的 HOJ 在电脑和手机尺寸的窗口中完成全部流程。**尚未使用真实的学生账号验证** |
 | 网页 | 已使用模拟数据在 Chromium 的电脑和手机尺寸的窗口中运行，其他浏览器尚未测试 |
+| 自动更新 | 已有自动测试，已在 Linux 的 Chromium 中使用模拟的新版本完成更新和重新启动。**尚未使用真实的发布版本和镜像验证** |
 | DeepSeek Harness 插件 | 已在 Linux 上使用 DeepSeek Harness 0.4.0-rc.2 和算砚 0.11.0 运行。尚未在 Windows 上测试，尚未测试从 GitHub 安装 |
 | 嵌入其他网页 | 已在 Linux 的 Chromium 中使用模拟网页测试 |
 | 与算砚联动：安装算砚 | 已在 Windows 11 和 Linux 上安装、重装和卸载算砚 0.9.0，覆盖已安装和未安装 Node.js 的情况；在 Linux 上从 0.9.0 升级到 0.10.0，并安装 0.11.1 |

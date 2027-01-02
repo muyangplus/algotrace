@@ -45,6 +45,7 @@
   .item { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px; border-radius: 9px; color: var(--t2); white-space: nowrap; cursor: pointer }
   .item:hover { background: var(--hover); color: var(--text) }
   .item[aria-current] { background: var(--sel); color: var(--brand); font-weight: 600 }
+  .new { margin-left: auto; padding: 0 6px; border-radius: 9px; background: var(--fill); color: #fff; font-size: 12px; font-weight: 600; line-height: 18px }
   .nav .gap { flex: 1 0 8px }
   .pick { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 46px; margin-bottom: 10px; padding: 4px 10px; border: 1px solid var(--line2); border-radius: 10px; background: var(--card); color: var(--text); font: inherit; text-align: left; cursor: pointer }
   .pick:hover { background: color-mix(in srgb, var(--text) 5%, var(--card)) }
@@ -351,11 +352,18 @@
   .dialog form > label :is(input, select) { width: 100%; margin-top: 6px }
   .dialog .set { margin: 10px 0 6px; color: var(--text) }
   .dialog .q .btn { margin-top: 6px }
+  .dialog.up0 { width: min(600px, calc(100% - 32px)) }
+  .notes { max-height: min(360px, 46vh); overflow: auto; margin-top: 12px; padding: 2px 16px 10px; border: 1px solid var(--line); border-radius: 10px }
+  .notes summary { padding: 8px 0; font-weight: 600 }
+  .more summary { cursor: pointer; color: var(--t2) }
+  .more { margin-top: 12px }
 
   /* 收起的导航栏。更窄时导航栏在上方，不需要收起 */
   @container (min-width: 760.02px) {
     .slim { width: 60px; padding-inline: 8px }
     .slim :is(.top b, .item span), .slim .who0 { display: none }
+    .slim .item { position: relative }
+    .slim .new { position: absolute; top: 2px; right: 0; padding: 0 4px; font-size: 11px; line-height: 15px }
     .slim .top { justify-content: center; padding: 0 }
     .slim .item { justify-content: center; padding: 0 }
     .slim .pick { justify-content: center; padding: 4px }

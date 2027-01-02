@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 
 from . import algohone_install, algohone_service, plugins
+from .busy import using
 from .classroom import ClassroomError, read
 
 
@@ -67,7 +68,8 @@ class Desk:
 
         def run():
             try:
-                work(lambda text: job["lines"].append(str(text).strip()))
+                with using("algohone"):
+                    work(lambda text: job["lines"].append(str(text).strip()))
             except ClassroomError as e:
                 job["error"] = str(e)
             except Exception as e:      # 后台出错也要让页面知道

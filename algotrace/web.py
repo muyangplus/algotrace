@@ -13,6 +13,7 @@ import os
 import re
 import secrets
 import signal
+import subprocess
 import sys
 import threading
 import traceback
@@ -22,7 +23,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from . import classroom, personal, plans, problems, publish, review, routes, vault
+from . import classroom, personal, plans, problems, publish, review, routes, swap, update, vault
+from .busy import using
 from .classroom import ClassroomError
 from .engines import Way
 from .studio import ReviewHandler, Studio
@@ -40,7 +42,8 @@ def embedder(value):
 
 
 class Web:
-    def __init__(self, root, today=lambda: date.today().isoformat(), names=True, embed=""):
+    def __init__(self, root, today=lambda: date.today().isoformat(), names=True, embed="", updater=None):
+        self.updater = updater or update.Updater()
         self.root, self.today, self.names, self.embed = Path(root), today, names, embedder(embed)
         self.token = secrets.token_urlsafe(24)
         self.lock = threading.Lock()        # 读文件、改、写回要连着做完
@@ -56,6 +59,7 @@ class Web:
         publish.routes(self)
         personal.routes(self)
         vault.routes(self)
+        update.routes(self)
 
     def route(self, method, path, lock=True):
         """登记一个接口。lock=False 的不占用 web.lock，用在要等别的程序的接口上，免得其他页面跟着等；它读写数据文件时自己加锁。"""
@@ -146,21 +150,17 @@ class Web:
 
 def claim(root):
     """占用数据文件夹。两个算迹同时写同一批文件会互相覆盖，所以后打开的不能启动。返回的文件要一直开着，程序结束时系统自动解除。"""
-    path = Path(root) / "private" / "web.lock"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    f = open(path, "a")
-    try:
-        if os.name == "nt":
-            import msvcrt
-            f.seek(0)
-            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        f.close()
-        return None
-    return f
+    return swap.hold(Path(root) / "private" / "web.lock")
+
+
+def reopen(args, port):
+    """更新后用新版本重新打开，网址不变。Windows 不能原地换成新程序，由当前进程等待新进程结束，命令行窗口因此保持打开。"""
+    command = [sys.executable, str(Path(__file__).with_name("start.py")), "web", str(Path(args.root).resolve()), "--port", str(port), "--no-open", *(["--no-names"] if args.no_names else [])]
+    print("正在重新启动算迹", flush=True)
+    if os.name != "nt":
+        os.execv(sys.executable, command)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    sys.exit(subprocess.call(command))
 
 
 def on_close(stop):
@@ -189,7 +189,14 @@ def main(argv):
     embed = os.environ.get(EMBED)
     if embed and not embedder(embed):
         print(f"[警告] {EMBED} 应为 http://127.0.0.1:<端口>，已忽略，算迹不能嵌入其他网页。", file=sys.stderr)
-    web = Web(args.root, names=not args.no_names, embed=embed)
+    again = threading.Event()
+
+    def restart():
+        again.set()
+        threading.Timer(.3, server.shutdown).start()        # 先让页面收到回答
+    # 由其他程序启动时，那个程序记着原来的令牌，不能自行重新启动
+    updater = update.Updater(restart=None if args.stop_with_input else restart)
+    web = Web(args.root, names=not args.no_names, embed=embed, updater=updater)
     server = web.server(args.port)
     on_close(web.desk.close)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
@@ -199,10 +206,15 @@ def main(argv):
     if args.stop_with_input:
         # 启动算迹的程序无论怎样结束，输入都会关闭
         threading.Thread(target=lambda: (sys.stdin.buffer.read(), server.shutdown()), daemon=True).start()
+    updater.start()
     try:
-        server.serve_forever()
+        with using("web"):
+            server.serve_forever()
     except KeyboardInterrupt:
-        pass
+        again.clear()
     finally:
         web.desk.close()
         held.close()
+        server.server_close()
+    if again.is_set():
+        reopen(args, url.rstrip("/").rsplit(":", 1)[1])

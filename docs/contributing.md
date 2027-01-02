@@ -72,7 +72,7 @@ python tools/make_mock.py <文件夹>
 |---|---|
 | `README.md` | 定位、各环节的进度、快速开始、文档入口、验证情况、与另外两个项目的分工、计划 |
 | `CHANGELOG.md` | 每个版本的改动和升级须知 |
-| `docs/installation.md` | 安装、更新、备份、卸载 |
+| `docs/installation.md` | 安装、自动和手动更新、备份、卸载 |
 | `docs/releasing.md` | 版本号、更新日志的写法、发版步骤 |
 | `docs/getting-data.md` | 数据来源、权限、文件位置、身份信息 |
 | `docs/credentials.md` | 保存密码和密钥，主密码，加密方式 |
