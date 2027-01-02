@@ -1,0 +1,63 @@
+# 只能手动运行：Actions → release → Run workflow。合并 PR 不会发布。步骤见 docs/releasing.md。
+name: release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check the branch and version
+        run: |
+          VERSION=$(python -c "import algotrace; print(algotrace.__version__)")
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::只能从 main 分支发布"
+            exit 1
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$VERSION 是开发版本，不能发布"
+            exit 1
+          fi
+          # 网络出错时停止，而不是当作没有发布过。
+          TAG=$(git ls-remote --tags origin "refs/tags/v$VERSION")
+          if [ -n "$TAG" ]; then
+            echo "::error::v$VERSION 已经发布过"
+            exit 1
+          fi
+      - run: python -m unittest discover -s tests
+        env:
+          PYTHONUTF8: "1"
+
+  # 私钥只在这一步可用：环境 release 仅允许 main 分支使用，此处不运行测试，也不安装第三方程序。
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pack and sign
+        run: python3 tools/release_assets.py dist
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(python3 -c "import algotrace; print(algotrace.__version__)")
+          gh release create "v$VERSION" "dist/algotrace-$VERSION.tgz" dist/algotrace-update.json --latest --target "$GITHUB_SHA" --title "v$VERSION" --notes-file dist/notes.md
