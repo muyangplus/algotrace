@@ -1,11 +1,14 @@
 import json
 import shutil
 import subprocess
+import threading
 import unittest
+import urllib.request
 
-from algotrace import events, web
+from algotrace import __version__, events, web
 from algotrace.classroom import ClassroomError, Topics
 from algotrace.events import Events, compare, estimate, paper_cells, training
+from algotrace.local import PAGES
 from algotrace.roster import Roster
 from tests.test_roster import Server, at
 from tests.test_track import Base, contest
@@ -165,13 +168,57 @@ class Pages(Server):
         page = self.call("GET", "/", **{"X-Token": ""})[1]
         self.assertIn(self.web.token, page)
         self.assertNotIn(self.web.token, self.call("GET", "/app.js")[1])
-        self.assertIn("{", self.call("GET", "/app.css")[1])
+        self.assertNotIn("algotrace-embed", page)
         for path in ("/../web.py", "/app.html", "/pages/app.js"):
             self.assertEqual(self.call("GET", path)[0], 404, path)
 
     @unittest.skipUnless(shutil.which("node"), "没有 node")
     def test_script_parses(self):
-        subprocess.run(["node", "--check", str(web.PAGES / "app.js")], check=True)
+        for name in ("app.js", "panel.js", "report.js"):
+            subprocess.run(["node", "--check", str(PAGES / name)], check=True)
+
+    def test_timeline(self):
+        path = self.root / "oj-2" / "trace.json"
+        trace = json.loads(path.read_text("utf-8"))
+        for s in trace["students"]:
+            s["name"] = "某人"
+        path.write_text(json.dumps(trace, ensure_ascii=False), "utf-8")
+        d = self.get("/api/timeline?id=oj-2")
+        self.assertEqual([s["id"] for s in d["students"]], ["S1", "S2"])
+        self.assertNotIn("某人", json.dumps(d, ensure_ascii=False))
+        for bad in ("none", "../oj-2"):
+            self.assertEqual(self.call("GET", "/api/timeline?id=" + bad)[0], 400)
+
+    def test_names_can_be_refused(self):
+        self.assertEqual(self.get("/api/roster?names=1")["names"]["S1"], "甲")
+        self.web.names = False
+        d = self.get("/api/roster?names=1")
+        self.assertEqual((d["named"], d["names"]), (False, {}))
+
+    def test_embed(self):
+        for value, good in (("http://127.0.0.1:8080", True), ("http://localhost:8080", False), ("http://127.0.0.1:0", False), ("http://127.0.0.1:70000", False),
+                            ("https://evil.example", False), ("http://127.0.0.1:80; script-src *", False), ("http://127.0.0.1:80\n", False), ("*", False), (None, False)):
+            self.assertEqual(web.embedder(value), value if good else "", value)
+        for embed, want in (("", "'none'"), ("http://127.0.0.1:8080", "http://127.0.0.1:8080")):
+            server = web.Web(self.root, embed=embed).server()
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            with urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}/") as r:
+                self.assertIn(f"frame-ancestors {want};", r.headers["Content-Security-Policy"])
+                self.assertEqual("algotrace-embed" in r.read().decode(), bool(embed))
+            server.shutdown()
+            server.server_close()
+
+    def test_plugin_version(self):
+        """package.json 只供 DeepSeek Harness 安装插件，版本号要与算迹相同。"""
+        root = PAGES.parents[1]
+        v = json.loads((root / "package.json").read_text("utf-8"))["version"]
+        self.assertEqual(v.replace("-dev.", ".dev").replace("-rc.", "rc"), __version__)
+
+    def test_folder_is_claimed_once(self):
+        first = web.claim(self.root)
+        self.assertIsNone(web.claim(self.root))
+        first.close()
+        web.claim(self.root).close()
 
     def test_track(self):
         d = self.get("/api/track")

@@ -1,0 +1,4 @@
+# 构建结果，核对时不在 PR 中展开；换行固定，各系统构建结果相同
+algotrace/pages/*.js linguist-generated -diff
+algotrace/pages/* text eol=lf
+web/** text eol=lf

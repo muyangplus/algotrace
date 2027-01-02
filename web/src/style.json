@@ -1,0 +1,62 @@
+{
+ "说明": "三个程序共用的配色与尺寸，取自算迹和算砚现在的网页。尺寸单位为像素",
+ "light": {
+  "page": "#f4f5f7",
+  "card": "#ffffff",
+  "text": "#191f2e",
+  "text2": "#566073",
+  "line": "#dfe2e8",
+  "lineStrong": "#c6cbd5",
+  "accent": "#3b82f6",
+  "accentText": "#2c62bd",
+  "accentFill": "#2563eb",
+  "danger": "#c43b4b",
+  "warning": "#a85d00",
+  "success": "#15803d"
+ },
+ "dark": {
+  "page": "#12151b",
+  "card": "#1e222a",
+  "text": "#e8ecf3",
+  "text2": "#a3adbf",
+  "line": "#2f3541",
+  "lineStrong": "#454d5c",
+  "accent": "#3b82f6",
+  "accentText": "#7fb0ff",
+  "accentFill": "#2563eb",
+  "danger": "#f7929d",
+  "warning": "#efb765",
+  "success": "#5fd49c"
+ },
+ "radius": {
+  "small": 7,
+  "control": 10,
+  "card": 14
+ },
+ "space": [
+  4,
+  8,
+  12,
+  16,
+  24
+ ],
+ "controlHeight": 38,
+ "fontSize": {
+  "note": 13,
+  "body": 14.5,
+  "cardTitle": 15,
+  "pageTitle": 23
+ },
+ "lineHeight": 1.55,
+ "font": "system-ui, -apple-system, \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", sans-serif",
+ "minContrast": 4.5,
+ "icon": {
+  "size": 64,
+  "radius": 15,
+  "background": "#2563eb",
+  "line": "#ffffff",
+  "lineWidth": 6,
+  "dot": "#fbbf24",
+  "dotRadius": 7
+ }
+}

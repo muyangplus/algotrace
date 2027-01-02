@@ -16,6 +16,31 @@ python -m unittest discover -s tests
 node tools/golden_from_hydro.mjs <Hydro 仓库>
 ```
 
+## 网页
+
+网页使用 React 和 TypeScript 编写，源码在 `web/`，构建结果在 `algotrace/pages/`。使用者安装算迹时不需要 Node.js，因此构建结果一并提交，不得直接修改。
+
+修改网页需要 Node.js 22.18 或更高版本：
+
+```bash
+cd web
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
+
+| 源码 | 构建结果 | 用途 |
+|---|---|---|
+| `src/main.tsx` | `app.js` | 独立网页、嵌入其他网页、命令行的讲评页 |
+| `src/panel.tsx` | `panel.js` | DeepSeek Harness 的面板，Node.js 部分在 `dsh/host.js` |
+| `src/report.tsx` | `report.js` | 与比赛数据一起保存的时段分数图 |
+
+- CI 重新构建并与提交的结果比较，不一致时不通过。
+- 配色和尺寸在 `src/style.json` 中，由算迹、算砚和算衡共用。样式均限定在 `[data-at]` 内，不影响外层页面。
+- 颜色使用 `light-dark()`，窄屏使用容器查询，面板和嵌入时同样有效。
+- 数字由接口计算，页面仅负责显示。
+
 ## 网页的接口
 
 - 接口默认依次运行，避免读取、修改和写回文件时相互覆盖。需要等待其他程序的接口，登记时使用 `lock=False`，避免阻塞其他页面；此类接口读写数据文件时自行加锁。
@@ -35,7 +60,7 @@ python tools/make_mock.py <文件夹>
 ## 提交 bug 和改动
 
 - bug 和建议请按模板提交到仓库的 issue。安全问题请在仓库的 Security 页私下报告。
-- 改动从 `main` 新建分支，并向 `main` 提交 PR，说明验证方法和未验证的部分。CI 在 Linux 和 Windows 上运行全部测试。
+- 改动从 `main` 新建分支，并向 `main` 提交 PR，说明验证方法和未验证的部分。CI 在 Linux 和 Windows 上运行全部测试，并检查网页的类型、测试和构建结果。
 - 使用者可感知的改动，同时写入[更新日志](../CHANGELOG.md)的“未发布”，写法见[发版流程](releasing.md#更新日志)。
 - 贡献的内容依据 [Apache License 2.0](../LICENSE) 授权。
 
@@ -56,6 +81,7 @@ python tools/make_mock.py <文件夹>
 | `docs/tracking.md` | 成绩变化、弱点、知识点、账号对应 |
 | `docs/groups.md` | 班级、分组、成员变动 |
 | `docs/web.md` | 网页的打开方式，各页面的功能 |
+| `docs/embedding.md` | DeepSeek Harness 插件，嵌入其他网页的方法和消息格式 |
 | `docs/personal.md` | 学生使用个人账号，比赛进行中的限制 |
 | `docs/lessons.md` | 授课的课程安排、掌握情况、补课规则 |
 | `docs/rounds.md` | 备赛和日常训练的轮次：讲评、补弱、再测 |

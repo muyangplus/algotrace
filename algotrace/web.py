@@ -5,11 +5,12 @@
     @web.route("GET", "/api/某功能")
     def 某功能(query): ...      # GET 收到地址里的参数，POST 收到 JSON 对象；返回能转成 JSON 的值
 
-学生姓名只在 names=1 时返回，只在本机显示。
+学生姓名只在 names=1 时返回，只在本机显示；用 --no-names 启动时不返回。
 """
 import argparse
 import contextlib
 import os
+import re
 import secrets
 import signal
 import sys
@@ -23,18 +24,24 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 from . import classroom, personal, plans, problems, publish, review, routes
 from .classroom import ClassroomError
-from .local import POLICY
 from .engines import Way
 from .studio import ReviewHandler, Studio
 
-REVIEW_POLICY = POLICY.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
-PAGES = Path(__file__).with_name("pages")
-FILES = {"/": ("app.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/works.js": ("works.js", "text/javascript"), "/me.js": ("me.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
+EMBED = "ALGOTRACE_EMBED_ORIGIN"
+
+
+def embedder(value):
+    """允许嵌入算迹的网页，由启动算迹的程序用环境变量给出。
+
+    只接受本机的 http://127.0.0.1:<端口>，防止别的网站嵌入后诱导点击。不合格时按没有设置处理，仍然禁止嵌入。
+    """
+    m = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})", value or "")
+    return value if m and int(m[1]) < 65536 else ""
 
 
 class Web:
-    def __init__(self, root, today=lambda: date.today().isoformat()):
-        self.root, self.today = Path(root), today
+    def __init__(self, root, today=lambda: date.today().isoformat(), names=True, embed=""):
+        self.root, self.today, self.names, self.embed = Path(root), today, names, embedder(embed)
         self.token = secrets.token_urlsafe(24)
         self.lock = threading.Lock()        # 读文件、改、写回要连着做完
         self.routes, self.free = {}, set()
@@ -74,8 +81,8 @@ class Web:
         class Handler(ReviewHandler):
             token = web.token
             limit = 200000
-            policy = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
-                      "frame-src 'self' http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            policy = ("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; "
+                      f"frame-src http://127.0.0.1:*; frame-ancestors {web.embed or chr(39) + 'none' + chr(39)}; base-uri 'none'; form-action 'none'")
 
             def answer(self, method, value):
                 key = method, urlsplit(self.path).path
@@ -93,29 +100,25 @@ class Web:
                 self.send(result)
 
             def review(self):
-                """-> (讲评, 里面的路径, 前缀)；地址是 /review/<比赛>/…"""
+                """-> (讲评, 里面的路径)；地址是 /review/<比赛>/api/…"""
                 _, _, contest, rest = urlsplit(self.path).path.split("/", 3)
                 studio = web.studio(unquote(contest))
                 if studio:
-                    return studio, "/" + rest, f"/review/{contest}"
+                    return studio, "/" + rest
                 self.send("该比赛无可讲评的代码", "text/plain", 404)
 
             def do_GET(self):
                 url = urlsplit(self.path)
-                if url.path.startswith("/review/") and url.path.count("/") > 2:
-                    page = url.path.count("/") == 3 and url.path.endswith("/")
-                    found = self.allowed(page) and self.review()
-                    if found:
-                        if page:
-                            self.policy = REVIEW_POLICY
-                        self.review_get(*found[:2], url.query, found[2])
+                if self.page(url.path, **{"algotrace-embed": web.embed}):
                     return
-                file = FILES.get(urlsplit(self.path).path)
-                if file:
-                    if self.allowed(True):
-                        self.send((PAGES / file[0]).read_text("utf-8").replace("/*TOKEN*/", web.token if file[0] == "app.html" else ""), file[1])
-                elif self.allowed():
-                    self.answer("GET", dict(parse_qsl(urlsplit(self.path).query)))
+                if not self.allowed():
+                    return
+                if url.path.startswith("/review/") and url.path.count("/") > 2:
+                    found = self.review()
+                    if found:
+                        self.review_get(*found, url.query)
+                else:
+                    self.answer("GET", dict(parse_qsl(url.query)))
 
             def do_POST(self):
                 if self.allowed():
@@ -126,7 +129,7 @@ class Web:
                     if path.startswith("/review/") and path.count("/") > 2:
                         found = self.review()
                         if found:
-                            self.review_post(*found[:2], value)
+                            self.review_post(*found, value)
                     else:
                         self.answer("POST", value)
         return Handler
@@ -136,6 +139,25 @@ class Web:
         server.daemon_threads = True
         self.port = server.server_address[1]
         return server
+
+
+def claim(root):
+    """占用数据文件夹。两个算迹同时写同一批文件会互相覆盖，所以后打开的不能启动。返回的文件要一直开着，程序结束时系统自动解除。"""
+    path = Path(root) / "private" / "web.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    f = open(path, "a")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
 
 
 def on_close(stop):
@@ -155,17 +177,29 @@ def main(argv):
     ap.add_argument("root", nargs="?", default="data", help="connect 存放比赛的文件夹，默认 data")
     ap.add_argument("--port", type=int, default=0, help="网页的端口，默认自动选择")
     ap.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
+    ap.add_argument("--no-names", action="store_true", help="页面上不提供学生姓名，仅显示编号")
+    ap.add_argument("--stop-with-input", action="store_true", help="标准输入关闭时结束，供启动算迹的程序使用")
     args = ap.parse_args(argv)
-    web = Web(args.root)
+    held = claim(args.root)
+    if not held:
+        sys.exit("[错误] 该数据文件夹已在另一个算迹网页或 DeepSeek Harness 插件中打开。请使用已打开的页面，或先将其关闭。")
+    embed = os.environ.get(EMBED)
+    if embed and not embedder(embed):
+        print(f"[警告] {EMBED} 应为 http://127.0.0.1:<端口>，已忽略，算迹不能嵌入其他网页。", file=sys.stderr)
+    web = Web(args.root, names=not args.no_names, embed=embed)
     server = web.server(args.port)
     on_close(web.desk.close)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"算迹：{url}\n关闭此窗口即可结束。", flush=True)
     if not args.no_open:
         webbrowser.open(url)
+    if args.stop_with_input:
+        # 启动算迹的程序无论怎样结束，输入都会关闭
+        threading.Thread(target=lambda: (sys.stdin.buffer.read(), server.shutdown()), daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         web.desk.close()
+        held.close()

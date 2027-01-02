@@ -123,17 +123,15 @@ class Pages(Server):
         self.assertEqual(self.call("POST", "/api/round/reviewed", {"group": empty, "label": "A"})[0], 400)
         self.assertIsNone(self.call("GET", f"/api/plan?group={empty}")[1]["event"])
 
-    def test_review_page(self):
+    def test_review_api(self):
         base = "/review/oj-2"
-        page = self.call("GET", base + "/", **{"X-Token": ""})[1]
-        self.assertIn(f'BASE="{base}"', page)
         self.assertEqual(self.call("GET", base + "/api/list", **{"X-Token": ""})[0], 403)
         # 场内的 S1 是账号 b，全部比赛里叫 S2
         item = self.call("GET", base + "/api/list")[1]["items"][0]
         self.assertEqual((item["name"], item["who"]), ("S1-A-1.cpp", "S2"))
         self.assertEqual(self.call("GET", base + "/api/get?name=S1-A-1.cpp")[1]["code"], "int main(){}")
         self.assertEqual(self.call("GET", base + "/api/get?name=../private/names.json")[0], 404)
-        for path in ("/review/oj-1/", "/review/..%2Foj-2/", "/review/none/api/list"):
+        for path in ("/review/oj-2/", "/review/oj-1/api/list", "/review/..%2Foj-2/api/list", "/review/none/api/list"):
             self.assertEqual(self.call("GET", path)[0], 404, path)
         self.assertTrue(self.call("GET", "/api/contest?id=oj-2")[1]["code"])
         self.assertEqual(self.call("POST", base + "/api/engine", {"engine": "api", "key": "sk-secret"})[0], 200)
