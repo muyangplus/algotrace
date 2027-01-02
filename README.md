@@ -89,6 +89,7 @@ python -m algotrace web
 |---|---|
 | [安装与更新](docs/installation.md) | 安装、更新、数据位置、备份和卸载 |
 | [取得比赛数据](docs/getting-data.md) | 登录 HOJ、Hydro 导出文件、使用令牌从算衡取得、所需权限、文件位置、去除身份信息的方法 |
+| [保存密码和密钥](docs/credentials.md) | 加密保存 OJ 密码、算衡令牌和 API 密钥，主密码，能够防范和无法防范的情况 |
 | [时段分数图](docs/timeline.md) | 查看方法、与榜单核对、支持的赛制和限制 |
 | [代码讲评](docs/review.md) | 备题、讲评、标程和测试数据、讲评方式、运行代码的限制 |
 | [在 Agent 平台中使用](docs/agents.md) | 安装到 Claude Code、Codex、Cursor 等平台，MCP 工具，权限 |
@@ -117,6 +118,7 @@ python -m algotrace web
 | 代码讲评：用 Claude Code | 已在 Windows 上用真实比赛的代码运行 |
 | 代码讲评：用其他 Agent 平台 | 仅用模拟命令测试 |
 | 代码讲评：用 API | 仅用模拟服务测试，尚未使用真实密钥 |
+| 加密保存密码和密钥 | 自动测试在 Windows 和 Linux 上通过，macOS 尚未测试。**尚未使用真实的账号和密钥验证** |
 | MCP 服务和安装 | 已在 Claude Code 中用模拟数据运行，其他平台尚未实际使用 |
 | 成绩跟踪、弱点分析 | 已有自动测试。**尚未使用多场真实比赛验证** |
 | 学生与班级 | 已有自动测试。**尚未使用真实班级验证** |

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { run } from './kits.ts'
 import { A, Acts, Btn, Card, Copy, Form, Head, Hint, Lk, Out, Top, useShared } from './parts.tsx'
 import { Whose } from './me.tsx'
+import { Remember, Secrets } from './vault.tsx'
 import { act, api, begun, type Data, Desk, draw, go, group, link, note, pc, paint, query, s, say } from './state.ts'
 
 // ── 题目 ──
@@ -53,8 +54,8 @@ export function DeskFrame() {
 
 // ── 设置 ──
 export async function setup() {
-  const [{ makeup: m }, W] = await Promise.all([api('/api/settings'), api('/api/works')])
-  return <><Head t="设置" /><Whose /><Programs W={W} /><Card><h3>补课规则</h3><Hint>默认关闭。启用后，学生加入授课班级时，列出加入前已讲授且该学生未达标的课程。</Hint><Form on={async v => { await api('/api/settings', { on: !!v.on, line: v.line, other: !!v.other }); await say('已保存') }}><div className="set mt"><label><input type="checkbox" name="on" defaultChecked={m.on} />启用补课规则</label><label>得分率低于 <input type="number" name="line" min="1" max="100" defaultValue={m.line} className="w5" /> % 时需要补课</label><label><input type="checkbox" name="other" defaultChecked={m.other} />计入上课前的比赛成绩</label></div><Hint>无成绩的课程同样列为待补课。</Hint><Acts><button className="btn go">保存</button></Acts></Form></Card></>
+  const [{ makeup: m }, W, V] = await Promise.all([api('/api/settings'), api('/api/works'), api('/api/vault')])
+  return <><Head t="设置" /><Whose /><Programs W={W} V={V} /><Card><h3>补课规则</h3><Hint>默认关闭。启用后，学生加入授课班级时，列出加入前已讲授且该学生未达标的课程。</Hint><Form on={async v => { await api('/api/settings', { on: !!v.on, line: v.line, other: !!v.other }); await say('已保存') }}><div className="set mt"><label><input type="checkbox" name="on" defaultChecked={m.on} />启用补课规则</label><label>得分率低于 <input type="number" name="line" min="1" max="100" defaultValue={m.line} className="w5" /> % 时需要补课</label><label><input type="checkbox" name="other" defaultChecked={m.other} />计入上课前的比赛成绩</label></div><Hint>无成绩的课程同样列为待补课。</Hint><Acts><button className="btn go">保存</button></Acts></Form></Card><Secrets V={V} /></>
 }
 /** 算衡的场次。换页再回来还在。 */
 const exams = { list: null as Data[] | null, busy: false, error: '', fetching: '' }
@@ -74,13 +75,13 @@ export async function fetchExam(id: number | string) {
   } finally { exams.fetching = ''; paint() }
 }
 export const Fetching = () => { useShared(); return exams.fetching ? <p className="warnb" role="status">{exams.fetching}</p> : null }
-function Programs({ W }: { W: Data }) {
+function Programs({ W, V }: { W: Data; V: Data }) {
   useShared()
-  const g = W.gauge, [url, set] = useState<string>(g.url), [busy, wait] = useState(false), plain = g.connected ? g.plain : url.trim() && !/^https:/i.test(url.trim())
+  const g = W.gauge, [url, set] = useState<string>(g.url), [busy, wait] = useState(false), kept = g.saved && url.trim().replace(/\/+$/, '').toLowerCase() === g.url, plain = g.connected ? g.plain : url.trim() && !/^https:/i.test(url.trim())
   useEffect(() => { if (g.connected && !exams.list && !exams.busy) void loadExams() })
   return <><Card><h3>算砚和算衡</h3><Hint>三个程序均可独立使用。未安装或未连接时，仅相应功能不可用。</Hint><ul className="rows"><li><b className="w4">算砚</b><span className="hint grow">出题、验题、造数据、发布题目、创建比赛。对应「题目」页面</span>{W.ready ? <><span className="up">{W.version}，已接入</span><A className="btn" to={link('problems')}>打开</A></> : <A className="btn go" to={link('problems')}>安装</A>}</li>
     <li><b className="w4">算衡</b><span className="hint grow">原 SyncOJ。部署在考场服务器上，使用令牌新建场次、取得成绩和代码</span>{g.connected ? <><span className="up">已连接</span><Out url={g.url}>打开算衡后台</Out><Btn on={async () => { await api('/api/gauge/leave', {}); exams.list = null; await draw(true) }}>断开</Btn></> : <span className="hint">未连接</span>}</li></ul>
-    {!g.connected && <Form on={async v => { wait(true); try { await run('/api/gauge/connect', v) } finally { wait(false) } exams.list = null; await draw(true) }}><div className="fm"><label>算衡管理端的网址<input type="text" name="url" value={url} onChange={e => set(e.target.value)} required placeholder="例如 http://10.0.0.5:8000" /></label><label>访问令牌<input type="password" name="token" autoComplete="off" placeholder={g.token ? '留空时使用环境变量中的令牌' : undefined} required={!g.token} /></label><label>名称，选填<input type="text" name="name" defaultValue={g.name} placeholder="网址可能变化时填写，例如 school" /></label></div><Acts><button className="btn go" disabled={busy}>{busy ? '正在连接…' : '连接'}</button><span className="hint">令牌在算衡的「评测」→「题目」→「访问令牌」中签发。仅保存在内存中，关闭算迹后需要重新填写。</span></Acts></Form>}
+    {!g.connected && <Form on={async v => { wait(true); try { await run('/api/gauge/connect', v) } finally { wait(false) } exams.list = null; await draw(true) }}><div className="fm"><label>算衡管理端的网址<input type="text" name="url" value={url} onChange={e => set(e.target.value)} required placeholder="例如 http://10.0.0.5:8000" /></label><label>访问令牌<input type="password" name="token" autoComplete="off" placeholder={kept ? '已保存，留空则不修改' : g.token ? '留空时使用环境变量中的令牌' : undefined} required={!kept && !g.token} /></label><label>名称，选填<input type="text" name="name" defaultValue={g.name} placeholder="网址可能变化时填写，例如 school" /></label></div><Remember key={String(kept)} what="令牌" on={kept} vault={V} /><Acts><button className="btn go" disabled={busy}>{busy ? '正在连接…' : '连接'}</button><span className="hint">令牌在算衡的「评测」→「题目」→「访问令牌」中签发。</span></Acts></Form>}
     {plain && <Hint>该网址未使用 https，令牌将以明文传输。请仅在考场内网或其他可信网络中使用。</Hint>}</Card>
     {g.connected && <Card><Top t="算衡场次"><Btn on={() => { void act(loadExams) }}>{exams.busy ? '正在读取…' : '刷新'}</Btn></Top><Fetching />{exams.error && <p className="warnb" role="alert">{exams.error}</p>}{exams.list?.length ? <ul className="rows">{exams.list.map(c => <li key={c.id}><b className="grow">{c.name}</b><span className="hint">{c.begin ? begun(c.begin) + '，' : ''}{c.status}</span>{c.folder && <A to={link('contest', c.folder)}>查看成绩</A>}<Btn go={c.over && !c.folder} disabled={!!exams.fetching} on={() => fetchExam(c.id)}>{c.folder ? '重新取得' : '取得成绩'}</Btn></li>)}</ul> : !exams.busy && !exams.error && <Hint>该令牌无可用场次。</Hint>}</Card>}</>
 }

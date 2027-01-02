@@ -1,6 +1,6 @@
 """python -m algotrace connect <比赛网址>：登录 HOJ，取得成绩和代码，存到本机。
 
-账号密码在本机输入，只留在内存里；也可以用环境变量 HOJ_USER、HOJ_PASSWORD 或 HOJ_TOKEN。
+账号密码在本机输入，默认只留在内存里，--remember 加密保存，见 vault.py；也可以用环境变量 HOJ_USER、HOJ_PASSWORD 或 HOJ_TOKEN。
 每次按回车重新取一遍，只下载新的代码。
 """
 import argparse
@@ -209,12 +209,37 @@ def place(root, base, cid):
     return Path(root) / f"{re.sub(r'[^A-Za-z0-9.-]', '_', urlsplit(base).netloc)}-{cid}"
 
 
-def sign_in(client):
+def open_vault(vault):
+    """设了主密码时，在这里输入。"""
+    if vault.show()["locked"]:
+        vault.unlock(getpass.getpass("主密码（输入时不显示）："))
+
+
+def remembered(vault, base):
+    """保存过的账号。读不出时说明原因，改为手动输入。"""
+    if os.environ.get("HOJ_USER") or os.environ.get("HOJ_PASSWORD") or not vault.has("oj", base):
+        return None
+    try:
+        open_vault(vault)
+        return vault.get("oj", base)
+    except classroom.ClassroomError as e:
+        print(f"注意：{e}")
+        return None
+
+
+def sign_in(client, vault=None, saved=None):
+    """saved 是保存过的账号，没有时在这里输入。vault 不为空时，登录成功后保存。"""
     token = os.environ.get("HOJ_TOKEN")
     if token:
         return client.use_token(token)
+    if saved:
+        return client.login(saved["username"], saved["password"])
     user = os.environ.get("HOJ_USER") or input("HOJ 用户名：").strip()
-    client.login(user, os.environ.get("HOJ_PASSWORD") or getpass.getpass("密码（输入时不显示）："))
+    password = os.environ.get("HOJ_PASSWORD") or getpass.getpass("密码（输入时不显示）：")
+    client.login(user, password)
+    if vault:
+        vault.put("oj", client.base, {"username": user, "password": password})
+        print("已加密保存用户名和密码，下次无需输入。使用 --forget 可以删除。")
 
 
 def main(argv, page):
@@ -222,9 +247,23 @@ def main(argv, page):
     ap.add_argument("url", help="比赛页面的网址")
     ap.add_argument("--out", default="data", help="数据文件夹，默认 data")
     ap.add_argument("--once", action="store_true", help="取得一次后退出")
+    ap.add_argument("--remember", action="store_true", help="登录后在本机加密保存用户名和密码，下次无需输入。公用电脑请勿使用")
+    ap.add_argument("--forget", action="store_true", help="删除该站点已保存的用户名和密码，然后退出")
     args = ap.parse_args(argv)
+    if args.remember and (args.forget or os.environ.get("HOJ_TOKEN")):
+        ap.error("--remember 不能与 --forget 或环境变量 HOJ_TOKEN 同时使用")
+    from .vault import Vault
     try:
         base, cid = parse_url(args.url)
+        vault = Vault(args.out)
+        if args.forget:
+            had = vault.has("oj", base)
+            vault.remove("oj", base)
+            print("已删除保存的用户名和密码。" if had else "该站点没有保存的用户名和密码。")
+            return
+        if args.remember:
+            open_vault(vault)
+            vault.ready()
         site = urlsplit(base)
         if site.scheme == "http" and site.hostname not in ("localhost", "127.0.0.1", "::1"):
             print("注意：该网址未使用 https，密码将以明文传输。")
@@ -233,12 +272,16 @@ def main(argv, page):
         client = HojClient(base)
         folder = place(args.out, base, cid)
         say = logger(folder / "connect.log")
+        saved = None if args.remember or os.environ.get("HOJ_TOKEN") else remembered(vault, base)
         for left in (2, 1, 0):
             try:
-                sign_in(client)
+                if saved:
+                    print("使用已保存的用户名和密码登录。")
+                sign_in(client, vault if args.remember else None, saved)
                 break
             except HojError as e:
                 say(f"[错误] 登录：{e}")
+                saved = None
                 if args.once or not left or os.environ.get("HOJ_TOKEN") or os.environ.get("HOJ_PASSWORD"):
                     sys.exit(1)
                 print("请重新输入。")

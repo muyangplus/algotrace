@@ -22,7 +22,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from . import classroom, personal, plans, problems, publish, review, routes
+from . import classroom, personal, plans, problems, publish, review, routes, vault
 from .classroom import ClassroomError
 from .engines import Way
 from .studio import ReviewHandler, Studio
@@ -45,7 +45,9 @@ class Web:
         self.token = secrets.token_urlsafe(24)
         self.lock = threading.Lock()        # 读文件、改、写回要连着做完
         self.routes, self.free = {}, set()
-        self.way = Way(path=self.root / "private" / "engine.json")
+        self.vault = vault.Vault(self.root)
+        self.way = Way(path=self.root / "private" / "engine.json", vault=self.vault)
+        self.forget = [self.way.forget]     # 删除保存的密码后，内存中的也去掉
         self.port = None
         self.desk = problems.Desk(self.root, lambda: f"http://127.0.0.1:{self.port}")
         routes.register(self)
@@ -53,6 +55,7 @@ class Web:
         self.works = publish.Works(self)
         publish.routes(self)
         personal.routes(self)
+        vault.routes(self)
 
     def route(self, method, path, lock=True):
         """登记一个接口。lock=False 的不占用 web.lock，用在要等别的程序的接口上，免得其他页面跟着等；它读写数据文件时自己加锁。"""

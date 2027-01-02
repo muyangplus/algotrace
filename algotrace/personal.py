@@ -3,7 +3,7 @@
 data/private/me.json   谁在用（me 是自己用，teacher 是教师）、自己在各站点的账号、每场比赛之后标为做完的事
 
 一个文件夹只给一个人用。别人的姓名、账号和成绩不保存，全体的数字只有每道题的平均、人数和自己的名次。
-密码和登录令牌只在内存里，关掉算迹就没有了。
+密码默认只在内存里，关掉算迹就没有了；选择记住时加密保存，见 vault.py。登录令牌不保存。
 """
 import shutil
 import threading
@@ -80,7 +80,7 @@ def clear(root):
     root = Path(root)
     for names in list(root.glob("*/private/names.json")):       # 取到一半的也有自己的账号
         shutil.rmtree(names.parent.parent)
-    for name in (*FILES, "private/people.json", "private/me.json"):
+    for name in (*FILES, "private/people.json", "private/me.json", "private/secrets.json"):
         if (root / name).exists():
             (root / name).unlink()
 
@@ -130,14 +130,42 @@ class Fetch:
     """在后台一场一场地取。同一时间只做一件。"""
 
     def __init__(self, web):
-        self.web, self.clients = web, {}
+        self.web, self.clients, self.refused = web, {}, set()      # refused 是保存的密码登录失败的站点，不再自动重试，免得账号被锁
+        self.entry = threading.Lock()
+        web.forget.append(self.forget)
         self.job = {"running": False, "done": 0, "total": 0, "say": "", "errors": []}
         self.lock = threading.Lock()
 
     def client(self, base):
-        if base not in self.clients:
-            raise ClassroomError("请先登录")
-        return self.clients[base]
+        """已登录的站点。没有登录但保存过密码时，用它登录。"""
+        with self.entry:
+            if base not in self.clients:
+                saved = None if base in self.refused else self.web.vault.get("oj", base)
+                if not saved:
+                    raise ClassroomError("请先登录")
+                client = HojClient(base)
+                try:
+                    client.login(saved["username"], saved["password"])
+                except HojError as e:
+                    if e.refused:
+                        self.refused.add(base)
+                    raise ClassroomError(f"使用已保存的密码登录失败：{e}") from None
+                self.signed(client)
+            return self.clients[base]
+
+    def signed(self, client):
+        self.clients[client.base] = client
+        self.refused.discard(client.base)
+
+    def ready(self):
+        """不用再输入密码的站点。"""
+        found = self.web.vault.show()
+        saved = [] if found["locked"] or found["error"] else [x["slot"] for x in found["list"] if x["kind"] == "oj"]
+        return list(dict.fromkeys([*self.clients, *(b for b in saved if b not in self.refused)]))
+
+    def forget(self, kind, slot):
+        if kind == "oj":
+            self.clients.pop(slot, None)
 
     def start(self, base, ids):
         client = self.client(base)
@@ -210,14 +238,20 @@ def routes(web):
         base = asked(parse_site, text(v, "url"))
         if urlsplit(base).scheme == "http" and urlsplit(base).hostname not in LOCAL and not v.get("plain"):
             return {"plain": True}
-        client = HojClient(base)
-        asked(client.login, text(v, "username").strip(), text(v, "password"))
+        client, name, password = HojClient(base), text(v, "username").strip(), text(v, "password")
+        if v.get("remember"):
+            web.vault.ready()
+        asked(client.login, name, password)
         with web.lock:
             me = own()
             if client.uid:
                 asked(me.use, base, client.uid, client.username)
                 me.save()
-        fetch.clients[base] = client
+        if v.get("remember"):
+            web.vault.put("oj", base, {"username": name, "password": password})
+        else:
+            web.vault.remove("oj", base)
+        fetch.signed(client)
         return {"base": base}
 
     @web.route("GET", "/api/me/contests", lock=False)
@@ -266,7 +300,7 @@ def routes(web):
     def home(query):
         own()
         running = [{"id": f.name, "title": t["title"], "end": t["end"]} for t, f in classroom.traces(root) if t.get("locked")]
-        return {"plan": plan(root), "running": running, "signed": list(fetch.clients)}
+        return {"plan": plan(root), "running": running, "signed": fetch.ready()}
 
     @web.route("GET", "/api/me/contest")
     def contest(query):
@@ -309,5 +343,6 @@ def routes(web):
         if v.get("sure") is not True:
             raise ClassroomError("请先确认删除")
         clear(root)
+        web.vault.clear()
         fetch.clients.clear()
         return {"ok": True}

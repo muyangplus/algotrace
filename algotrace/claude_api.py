@@ -1,6 +1,6 @@
 """用 Claude API 提问，按用量计费。需要先 pip install anthropic。
 
-密钥只放在内存里，或由环境变量 ANTHROPIC_API_KEY 提供，不写进文件和日志。
+密钥由 engines.py 或环境变量 ANTHROPIC_API_KEY 提供，不写进日志。
 """
 import os
 import time

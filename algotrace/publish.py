@@ -2,7 +2,7 @@
 
 要写到 OJ 或算衡的，都先预演：把会做什么交给页面显示，教师点了确认才执行。
 预演时的要求记在这里，页面只拿到确认码，所以执行的一定是教师看到的那一份；确认码只能用一次，情况有变化就重新预演。
-密码和令牌只在内存里，不写进文件、日志和回答。
+密码和令牌只在内存里，不写进文件、日志和回答。算衡的令牌选择记住时加密保存，见 vault.py。
 
 data/problems.json   发布到哪里（site、place）、算衡的网址和名称（gauge）、建好了哪些比赛（made）。没有密码和令牌
 """
@@ -30,7 +30,8 @@ def facts(x):
 
 class Works:
     def __init__(self, web):
-        self.root, self.desk = Path(web.root), web.desk
+        self.root, self.desk, self.vault = Path(web.root), web.desk, web.vault
+        web.forget.append(self.forget)
         self.lock, self.writing = threading.Lock(), threading.Lock()
         self.jobs, self.waiting, self.plans = {}, {}, set()
         self.client, self.allowed = None, []
@@ -189,13 +190,21 @@ class Works:
     def gauge(self):
         g = self.desk.saved().get("gauge") or {}
         return {"url": g.get("url") or "", "name": g.get("name") or "", "connected": bool(self.client), "create": "manage_contests" in self.allowed,
-                "token": bool(os.environ.get("ALGOGAUGE_TOKEN")), "plain": (g.get("url") or "").startswith("http:")
+                "token": bool(os.environ.get("ALGOGAUGE_TOKEN")), "saved": bool(g.get("url")) and self.vault.has("gauge", g["url"]), "plain": (g.get("url") or "").startswith("http:")
                 and parse.urlsplit(g["url"]).hostname not in ("localhost", "127.0.0.1", "::1")}
 
-    def connect(self, url, token, name):
+    def forget(self, kind, slot):
+        if kind == "gauge" and self.client and self.client.base == slot:
+            self.client, self.allowed = None, []
+
+    def connect(self, url, token, name, remember=False):
         base, name = algogauge.address(str(url or "")), str(name or "").strip()
         algogauge.place(self.root, base, 0, name or None)       # 名称不合规矩就在这里说
         token = str(token or "").strip()
+        if remember:
+            self.vault.ready()
+        if not token:
+            token = self.vault.get("gauge", base) or ""
         if not token and (self.desk.saved().get("gauge") or {}).get("url") in (None, base):      # 环境变量里的令牌只给记住的那台
             token = os.environ.get("ALGOGAUGE_TOKEN", "")
         if not re.fullmatch(r"[\x21-\x7e]+", token):
@@ -210,6 +219,7 @@ class Works:
             client.contests()       # 旧版本说不出令牌能做什么，能列出场次就能用
             allowed = []
         self.desk.keep(lambda d: {**d, "gauge": {"url": base, "name": name}})
+        self.vault.put("gauge", base, token) if remember else self.vault.remove("gauge", base)
         self.client, self.allowed = client, allowed
 
     def linked(self):
@@ -398,7 +408,7 @@ def routes(web):
 
     @later("/api/gauge/connect")
     def connect(v):
-        return lambda say: works.connect(v.get("url"), v.get("token"), v.get("name"))
+        return lambda say: works.connect(v.get("url"), v.get("token"), v.get("name"), bool(v.get("remember")))
 
     @web.route("POST", "/api/gauge/leave", lock=False)
     def leave(v):
