@@ -69,6 +69,6 @@ ALGOTRACE_EMBED_ORIGIN=http://127.0.0.1:8080 python -m algotrace web <文件夹>
 
 `colors` 的名称为 `page`、`background`、`text`、`textSecondary`、`border`、`borderStrong`、`accent`、`accentFill`、`danger`、`warning` 和 `success`，值为 CSS 颜色，不支持 `var()`。未提供或无效的颜色使用算迹的配色。每条消息完全取代前一条。
 
-算迹被嵌入时，「题目」页面在新窗口中打开算砚。
+算迹被嵌入时，导航栏自动收起为图标，可以点击上方的按钮展开。「题目」页面在新窗口中打开算砚。
 
 嵌入已在 Linux 的 Chromium 中使用模拟网页测试。
