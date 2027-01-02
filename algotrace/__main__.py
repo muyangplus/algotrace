@@ -46,7 +46,7 @@ def main():
         return api.main(sys.argv[2:], html)
     if sys.argv[1:2] == ["mcp"]:
         return mcp.main(sys.argv[2:])
-    if os.environ.get(api.VARIABLE):
+    if api.VARIABLE in os.environ:
         sys.exit(f"[错误] 设置了 {api.VARIABLE}，仅能使用 api 和 mcp 命令。使用其他命令前，请先删除该环境变量。")
     if sys.argv[1:2] in (["install"], ["uninstall"], ["agents"]):
         return install.main(sys.argv[1], sys.argv[2:])

@@ -60,11 +60,11 @@ def plain(answer):
 
 
 class Server:
-    def __init__(self, root, token=""):
+    def __init__(self, root, token=None):
         self.root, self.token, self.client = root, token, ""
 
     def permissions(self):
-        return Tokens(self.root).check(self.token)["permissions"] if self.token else None
+        return Tokens(self.root).check(self.token)["permissions"] if self.token is not None else None
 
     def tool(self, name, given):
         key = name[10:] if str(name).startswith("algotrace_") else ""
@@ -124,7 +124,7 @@ def main(argv):
     ap = argparse.ArgumentParser(prog="algotrace mcp", description="MCP 服务，由 Agent 平台启动，用法见 docs/agents.md")
     ap.add_argument("--root", default="data", help="存放比赛的文件夹，默认 data")
     args = ap.parse_args(argv)
-    out, server = sys.stdout.buffer, Server(Path(args.root).resolve(), os.environ.get(api.VARIABLE, ""))
+    out, server = sys.stdout.buffer, Server(Path(args.root).resolve(), os.environ.get(api.VARIABLE))
     with contextlib.redirect_stdout(sys.stderr):        # 标准输出只能有协议内容
         for line in sys.stdin.buffer:
             if line.strip():
