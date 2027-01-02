@@ -282,7 +282,7 @@ def slowest(exe, prep, bin_, seconds, mb, cache=None):
 def on_data(exe, data, seconds, mb):
     """跑教师给的测试数据，返回没通过的 [(名字, 状态)]。"""
     def one(pair):
-        r = run([exe], pair[0].read_bytes(), seconds, mb)
+        r = run([exe], pair[0].read_bytes(), seconds, mb, output=sandbox.output_limit(pair[1].stat().st_size))
         ok = r.status == "OK" and same(r.out, pair[1].read_text("utf-8", "replace"))
         return pair[0].stem, "通过" if ok else "WA" if r.status == "OK" else r.status
     with ThreadPoolExecutor(2) as pool:

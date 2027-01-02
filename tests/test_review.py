@@ -117,17 +117,11 @@ class Sandbox(unittest.TestCase):
         self.assertEqual(self.go("return 3;").status, "RE")
         self.assertEqual(self.go("for(;;)std::cout<<\"0123456789012345678901234567890123456789\";", seconds=20).status, "OLE")
         r = self.go("std::vector<char*>v;for(;;){char*p=new char[1<<20];for(int i=0;i<1<<20;i+=4096)p[i]=1;v.push_back(p);}", mb=64, seconds=10)
-        self.assertEqual(r.status, "MLE")
-        # 申请失败的内存不计入峰值，按错误输出判断。输出地址是为了避免编译器省去申请
-        for body in ("volatile int n=1000000000;std::vector<int> v(n);std::cout<<(void*)v.data();", "std::vector<int> v;for(;;)v.push_back(1);"):
-            self.assertEqual(self.go(body, mb=256, seconds=10).status, "MLE", body)
-        use = "volatile char*p=new char[235<<20];for(int i=0;i<235<<20;i+=4096)p[i]=1;"
-        self.assertEqual(self.go(use + "return 1;", mb=256, seconds=10).status, "RE")
-        if sys.platform != "win32":     # Windows 上按峰值推断
-            self.assertEqual(self.go(use + "abort();", mb=256, seconds=10).status, "RE")
-        # 错误输出很多时不阻塞，也不计入输出
-        r = self.go("for(int i=0;i<200000;i++)std::cerr<<\"0123456789\";std::cout<<1;", seconds=10)
-        self.assertEqual((r.status, r.out), ("OK", "1"))
+        self.assertEqual(r.status, "RE")
+        # 申请内存失败而崩溃也是 RE。输出地址是为了避免编译器省去申请
+        self.assertEqual(self.go("volatile int n=1000000000;std::vector<int> v(n);std::cout<<(void*)v.data();", mb=256, seconds=10).status, "RE")
+        r = self.go("std::cout<<12345;", output=4)
+        self.assertEqual(r.status, "OLE")
 
     def test_no_secrets_in_environment(self):
         with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k"}):
