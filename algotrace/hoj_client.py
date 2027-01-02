@@ -22,11 +22,11 @@ HIDDEN = "Because the super administrator has enabled the function of not viewin
 
 
 class HojError(Exception):
-    """消息直接给用户看，不含密码和令牌。final 表示重试也没有用。"""
+    """消息直接给用户看，不含密码和令牌。final 表示重试也没有用，refused 表示站点已回答但拒绝。"""
 
-    def __init__(self, message, final=False):
+    def __init__(self, message, final=False, refused=False):
         super().__init__(message)
-        self.final = final
+        self.final, self.refused = final, refused
 
 
 class NoRedirect(request.HTTPRedirectHandler):
@@ -95,7 +95,7 @@ class HojClient:
         if not isinstance(answer, dict) or "status" not in answer:
             raise HojError(f"{path}：返回的不是 HOJ 的数据（HTTP {code}），可能是访问过于频繁被拦截，或网址不正确。")
         if answer["status"] != 200:
-            raise HojError(f"{path}：{answer.get('msg') or answer['status']}", final=answer["status"] in (401, 403, 404))
+            raise HojError(f"{path}：{answer.get('msg') or answer['status']}", final=answer["status"] in (401, 403, 404), refused=True)
         # 登录成功，或令牌快过期时，服务端在响应头里给新令牌
         if got.get("Authorization") and (path == "login" or got.get("Refresh-Token") == "true"):
             self._token = got["Authorization"]

@@ -3,6 +3,7 @@
 只在本机 127.0.0.1 上开网页，别的电脑打不开。只读取 code/、problems/、contest.json，从不读取 private/。
 """
 import argparse
+import getpass
 import json
 import re
 import secrets
@@ -17,6 +18,7 @@ from .engines import EFFORTS, ENGINES, Way
 from .local import LocalHandler
 from .providers import PRESETS
 from .review import ReviewError, check_open, prepare, review, verdict
+from .vault import Vault, VaultError
 
 NAME = re.compile(r"(S\d+)-(\w+)-(\d+)\.(c|cpp)")
 
@@ -151,8 +153,12 @@ def main(argv):
     except ReviewError as e:
         sys.exit(f"[错误] {e}")
     try:
-        way = Way(args.engine, args.model, args.effort, args.base_url or args.provider and PRESETS[args.provider]["base"], folder.resolve().parent / "private" / "engine.json")
-    except ModelError as e:
+        root = folder.resolve().parent
+        vault = Vault(root)
+        way = Way(args.engine, args.model, args.effort, args.base_url or args.provider and PRESETS[args.provider]["base"], root / "private" / "engine.json", vault)
+        if way.engine == "api" and way.saved(way.base) and vault.show()["locked"]:
+            vault.unlock(getpass.getpass("主密码（输入时不显示）："))
+    except (ModelError, VaultError) as e:
         sys.exit(f"[错误] {e}")
     studio = Studio(folder, way)
     print(f"讲评方式：{way.label()}。题面和去除身份信息后的代码的接收方：{way.to()}。")

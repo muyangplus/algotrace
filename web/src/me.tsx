@@ -5,11 +5,12 @@ import { GoalCard } from './events.tsx'
 import { A, Acts, Btn, Card, Cell, type Five, Form, Head, Hero, Hint, Icon, Lk, Nothing, Picker, Tabs, type Task, Todo, Top, Trend, useWidth, Waiting } from './parts.tsx'
 import { Review } from './review.tsx'
 import { Again } from './setup.tsx'
+import { Remember, Secrets } from './vault.tsx'
 import { change4, Track } from './students.tsx'
 import { api, at, begun, change, clock, type Data, days, draw, go, level, link, md, move, pc, query, s, scoped, two } from './state.ts'
 
 /** 登录的站点、正在选的比赛。 */
-const blank = () => ({ base: '', url: '', username: '', list: null as Data, keyword: '', picked: new Set<number>(), urls: '', other: false, plain: false, running: false })
+const blank = () => ({ base: '', url: '', username: '', list: null as Data, keyword: '', picked: new Set<number>(), urls: '', other: false, plain: false, remember: null as boolean | null, running: false })
 let me = blank()
 const isoDay = (t: unknown) => { const d = new Date(String(t).replace(/([+-]\d\d)(\d\d)$/, '$1:$2')); return isNaN(+d) ? '' : `${d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '/'}${d.getMonth() + 1}/${d.getDate()}` }
 const Empty = () => <Nothing t="暂无比赛" p="请登录个人 OJ 账号，选择已参加的比赛。"><A className="btn go" to={link(me.base ? 'pick' : 'login')}>取得比赛</A></Nothing>
@@ -20,15 +21,17 @@ export const Whose = () => { const used = s.R.contests.length || s.R.groups.leng
 export const start = () => <><Head t="开始使用" n="请选择使用方式。取得比赛前，可以在「设置」中更改" /><div className="two who"><Card><h3>个人使用</h3><p>使用个人 OJ 账号，仅查看本人的成绩、代码、弱点和目标。</p><Acts><Btn go on={() => setMode('me')}>选择个人使用</Btn></Acts></Card><Card><h3>教学使用</h3><p>管理班级和备赛组，讲评学生代码，发布题目和比赛。</p><Acts><Btn on={() => setMode('teacher')}>选择教学使用</Btn></Acts></Card></div></>
 
 // ── 登录和取得比赛 ──
-export function login() {
+export const login = () => signIn()
+async function signIn(why = '') {
+  const V = await api('/api/vault'), saved = (base: string) => V.list.some((x: Data) => x.kind === 'oj' && x.slot === base)
   const { accounts } = s.R.me, a = me.other ? {} : accounts.find((a: Data) => a.base === me.base) || accounts.at(-1) || {}
-  return <><Head t="连接 OJ 账号" n="目前支持 HOJ" /><Card><Form key={String(me.plain)} on={async v => {
-    me.url = v.url!.trim(); me.username = v.username!
+  return <><Head t="连接 OJ 账号" n="目前支持 HOJ" />{why && <p className="warnb" role="alert">{why}</p>}<Card><Form key={String(me.plain)} on={async v => {
+    me.url = v.url!.trim(); me.username = v.username!; me.remember = !!v.remember
     const r = await api('/api/me/login', v)
     if (r.plain) { me.plain = true; return draw(true) }
-    Object.assign(me, { base: r.base, plain: false, list: null, other: false }); me.picked.clear(); go('pick')
+    Object.assign(me, { base: r.base, plain: false, remember: null, list: null, other: false }); me.picked.clear(); go('pick')
   }}><div className="fm"><label>OJ 网址<input type="text" name="url" required defaultValue={me.url || a.base || ''} placeholder="https://oj.example.com" /></label><label>用户名<input type="text" name="username" required autoComplete="off" defaultValue={me.username || a.username || ''} /></label><label>密码<input type="password" name="password" required autoComplete="off" /></label></div>
-    {me.plain && <><p className="warnb" role="alert">该网址未使用 https，密码将以明文传输。如需继续，请重新输入密码并登录。</p><input type="hidden" name="plain" value="1" /></>}<Hint>密码仅在本机用于登录，不保存，也不发送给第三方。关闭算迹后需要重新登录。</Hint><Acts><button className="btn go">登录</button></Acts></Form></Card></>
+    {me.plain && <><p className="warnb" role="alert">该网址未使用 https，密码将以明文传输。如需继续，请重新输入密码并登录。</p><input type="hidden" name="plain" value="1" /></>}<Remember what="密码" on={me.remember ?? saved(me.url || a.base)} vault={V} /><Hint>密码仅在本机用于登录，不发送给第三方。未勾选时不保存，关闭算迹后需要重新登录。</Hint><Acts><button className="btn go">登录</button></Acts></Form></Card></>
 }
 async function look(page: number) {
   const L = me.list = await api('/api/me/contests?' + new URLSearchParams({ base: me.base, page: String(page), keyword: me.keyword }))
@@ -44,8 +47,12 @@ export async function pick() {
     if (!J.errors.length) { me.urls = ''; setTimeout(() => go('home')); return <Head t="已取得比赛" /> }
   }
   me.base ||= H.signed[0] || ''
-  if (!H.signed.includes(me.base)) return login()
-  if (!me.list) await look(1)
+  if (!H.signed.includes(me.base)) return signIn()
+  try { if (!me.list) await look(1) } catch (e) {
+    // 保存的密码不能用了，改为重新输入
+    if ((await api('/api/me/home')).signed.includes(me.base)) throw e
+    return signIn((e as Error).message)
+  }
   return <><Head t="选择比赛" n="标为“已提交”的比赛已自动勾选。站点不列出团队比赛，请在下方粘贴网址" />{J.errors.length > 0 && <div className="warnb" role="alert">{J.errors.map((e: string, i: number) => <p key={i}>{e}</p>)}</div>}<Choice /></>
 }
 function Choice() {
@@ -116,10 +123,10 @@ export async function weak(name = '') {
   return <><Head t="弱点分析" n={`${W.length ? `${W.length} 个弱点` : '无弱点'}。弱点指得分率低于 40% 且至少考查 2 道题的知识点`}><Picker /></Head><Waiting list={D.pending} />{D.topics.length ? <><Card><h3>各知识点的得分率</h3><div className="scroll"><table className="list"><thead><tr><th className="l">知识点</th><th>我</th><th>全体</th><th>考查题数</th></tr></thead><tbody>{D.topics.map((t: Data) => <tr key={t.topic}><th><A to={link('weak', t.topic)}>{t.topic}</A>{t.weak && <> <span className="tag w">弱点</span></>}</th><Cell r={t.rate} /><td>{pc(t.everyone)}</td><td>{t.count} 道</td></tr>)}</tbody></table></div></Card>{W.slice(0, 2).map(lost)}</> : <Nothing t="暂无已填写知识点的题目" p="填写知识点后可分析弱点。" />}</>
 }
 const again = (base: string) => { me = { ...blank(), keyword: me.keyword, urls: me.urls, base, other: !base }; go(base ? 'pick' : 'login') }
-export const setup = () => { const { me: { accounts }, contests } = s.R; return <><Head t="设置" /><Card><h3>使用方式</h3><Hint>当前为个人使用。{contests.length > 0 && '教学使用时，请指定另一个文件夹：python -m algotrace web <文件夹>'}</Hint>{!contests.length && <Acts><Btn on={() => setMode('teacher')}>改为教学使用</Btn></Acts>}</Card>
+export const setup = async () => { const { me: { accounts }, contests } = s.R, V = await api('/api/vault'); return <><Head t="设置" /><Card><h3>使用方式</h3><Hint>当前为个人使用。{contests.length > 0 && '教学使用时，请指定另一个文件夹：python -m algotrace web <文件夹>'}</Hint>{!contests.length && <Acts><Btn on={() => setMode('teacher')}>改为教学使用</Btn></Acts>}</Card>
   <Card><h3>OJ 账号</h3>{accounts.length > 0 && <ul className="rows">{accounts.map((a: Data) => <li key={a.base}><b>{a.site}</b><span className="hint">{a.username || ''}{a.last && `，最近取得：${md(a.last)}`}</span><Btn className="x" on={() => again(a.base)}>取得比赛</Btn></li>)}</ul>}<Acts><Btn go={!accounts.length} on={() => again('')}>{accounts.length ? '连接另一个站点' : '连接账号'}</Btn></Acts></Card>
-  <Card><h3>代码讲评</h3><Hint>代码讲评需要使用本人的 Agent 平台账号或 API 密钥，并符合服务商的年龄要求，例如 Claude 账号持有人须年满 18 岁。不使用代码讲评时，其他页面不受影响，可以将题目标为已看懂。</Hint></Card><Clear /></> }
+  <Card><h3>代码讲评</h3><Hint>代码讲评需要使用本人的 Agent 平台账号或 API 密钥，并符合服务商的年龄要求，例如 Claude 账号持有人须年满 18 岁。不使用代码讲评时，其他页面不受影响，可以将题目标为已看懂。</Hint></Card><Secrets V={V} /><Clear /></> }
 function Clear() {
   const [sure, ask] = useState(false)
-  return <Card><h3>我的数据</h3><Hint>数据仅保存在本机，不会上传给教师或算迹的作者。讲评时，仅向所选的模型服务发送题面和去除身份信息后的代码。</Hint><Acts>{sure ? <><span>将删除比赛、代码、讲评和目标赛事，删除后不可恢复。</span><Btn on={async () => { await api('/api/me/clear', { sure: true }); me = blank(); move(at('', 'start')) }}>确认删除</Btn><Btn on={() => ask(false)}>取消</Btn></> : <Btn on={() => ask(true)}>删除全部数据</Btn>}</Acts></Card>
+  return <Card><h3>我的数据</h3><Hint>数据仅保存在本机，不会上传给教师或算迹的作者。讲评时，仅向所选的模型服务发送题面和去除身份信息后的代码。</Hint><Acts>{sure ? <><span>将删除比赛、代码、讲评、目标赛事，以及已保存的密码和密钥，删除后不可恢复。</span><Btn on={async () => { await api('/api/me/clear', { sure: true }); me = blank(); move(at('', 'start')) }}>确认删除</Btn><Btn on={() => ask(false)}>取消</Btn></> : <Btn on={() => ask(true)}>删除全部数据</Btn>}</Acts></Card>
 }
