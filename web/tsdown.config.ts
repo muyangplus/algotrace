@@ -13,7 +13,7 @@ const styles = {
 const licenses = {
   name: 'licenses',
   generateBundle(_: unknown, bundle: Record<string, { type: string; moduleIds?: string[] }>) {
-    const used = new Set(Object.values(bundle).flatMap(x => x.moduleIds ?? []).flatMap(id => /^\0?(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(id)?.[1] ?? []))
+    const used = new Set(Object.values(bundle).flatMap(x => x.moduleIds ?? []).map(id => id.replaceAll('\\', '/')).flatMap(id => /^\0?(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(id)?.[1] ?? []))
     writeFileSync(new URL('../algotrace/pages/LICENSES.txt', import.meta.url), '本文件夹中的 js 包含以下第三方程序，由 web/ 构建时生成。\n\n' + [...used].filter(x => existsSync(x + '/package.json')).sort().map(x => {
       const { name, version, license } = JSON.parse(readFileSync(x + '/package.json', 'utf8')), file = readdirSync(x).find(f => /^licen[cs]e/i.test(f))
       if (!file) throw Error(name + ' 没有许可证文件')
