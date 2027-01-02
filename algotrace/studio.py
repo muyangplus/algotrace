@@ -67,7 +67,7 @@ class Studio:
 
             def do_GET(self):
                 url = urlsplit(self.path)
-                if self.allowed(url.path == "/"):
+                if not self.page(url.path, page="review") and self.allowed():
                     self.review_get(studio, url.path, url.query)
 
             def do_POST(self):
@@ -79,13 +79,10 @@ class Studio:
 
 
 class ReviewHandler(LocalHandler):
-    """讲评页面和它的接口。单独打开时在根地址，平台里在 /review/<比赛>/ 下面，base 是那段前缀。"""
+    """讲评的接口。单独打开时在根地址，平台里在 /review/<比赛>/ 下面。"""
 
-    def review_get(self, studio, path, query, base=""):
-        if path == "/":
-            page = Path(__file__).with_name("review.html").read_text("utf-8")
-            self.send(page.replace("/*TOKEN*/", studio.token).replace("/*BASE*/", base), "text/html")
-        elif path == "/api/list":
+    def review_get(self, studio, path, query):
+        if path == "/api/list":
             self.send(studio.list())
         elif path == "/api/get":
             r = studio.get((parse_qs(query).get("name") or [""])[0])

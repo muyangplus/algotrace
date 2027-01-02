@@ -1,0 +1,27 @@
+{
+  "name": "@muyangplus/algotrace",
+  "version": "0.2.0-dev.0",
+  "description": "算迹 AlgoTrace：信息学竞赛的全流程跟踪教学平台。本文件仅供 DeepSeek Harness 安装插件使用，网页的构建见 web/。",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dsh/host.js",
+  "exports": {
+    ".": "./dsh/host.js",
+    "./client": "./algotrace/pages/panel.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "algotrace",
+    "dsh",
+    "!**/__pycache__",
+    "!**/*.py[cod]"
+  ],
+  "keywords": ["dsh-plugin", "deepseek-harness", "competitive-programming", "oi"],
+  "engines": { "node": ">=20.0.0" },
+  "repository": { "type": "git", "url": "git+https://github.com/muyangplus/algotrace.git" },
+  "dsh": {
+    "engines": { "dsh": ">=0.2.3" },
+    "bundle": { "patch": "./dsh/cordis.patch.yml" },
+    "client": { "inject": [], "platform": "web" }
+  }
+}

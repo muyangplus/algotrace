@@ -9,3 +9,4 @@ trace*.json
 trace*.html
 /data/
 /mock/
+node_modules/

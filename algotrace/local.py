@@ -1,10 +1,14 @@
 """只给本机用的网页服务：检查来源和令牌，讲评页面和平台共用。"""
+import html
 import json
 import secrets
 from http.server import BaseHTTPRequestHandler
+from pathlib import Path
 
-POLICY = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; "
-          "frame-ancestors 'none'")
+# pages/ 里的 js 由 web/ 构建，不要直接修改
+PAGES = Path(__file__).with_name("pages")
+POLICY = ("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; "
+          "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
 
 class LocalHandler(BaseHTTPRequestHandler):
@@ -39,6 +43,18 @@ class LocalHandler(BaseHTTPRequestHandler):
         if not page and not secrets.compare_digest((self.headers.get("X-Token") or "").encode(), self.token.encode()):
             self.send("页面已过期，请刷新", "text/plain", 403)
             return False
+        return True
+
+    def page(self, path, **meta):
+        """地址是页面或它的程序时回答，返回 True。meta 是告诉页面的设置。"""
+        if path not in ("/", "/app.js"):
+            return False
+        if self.allowed(True):
+            if path == "/":
+                tags = "".join(f'<meta name="{k}" content="{html.escape(v)}">' for k, v in {"token": self.token, **meta}.items() if v)
+                self.send((PAGES / "app.html").read_text("utf-8").replace("<!--META-->", tags), "text/html")
+            else:
+                self.send((PAGES / "app.js").read_text("utf-8"), "text/javascript")
         return True
 
     def body(self):

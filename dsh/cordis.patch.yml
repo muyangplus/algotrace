@@ -1,0 +1,4 @@
+# DeepSeek Harness 插件的登记。配置项见 docs/embedding.md
+- insert:
+    - id: algotrace
+      name: '@muyangplus/algotrace'

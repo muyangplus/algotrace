@@ -61,10 +61,10 @@ def occupied(root):
     return bool(classroom.traces(Path(root))) or bool(read(Path(root) / "roster.json", {}).get("groups"))
 
 
-def brief(root):
+def brief(root, names=True):
     me = Me(root)
     return {"mode": me.mode or ("teacher" if occupied(root) else None), "id": who(root),
-            "accounts": [{**a, "site": urlsplit(a["base"]).netloc} for a in me.accounts]}
+            "accounts": [{**a, "username": a.get("username") if names else None, "site": urlsplit(a["base"]).netloc} for a in me.accounts]}
 
 
 def who(root):

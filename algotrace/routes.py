@@ -1,4 +1,6 @@
 """网页用的接口：把各模块的结果整理成页面要的样子。计算都在 stats、events 和 roster 里，这里不另算。"""
+import json
+
 from . import classroom, lessons, personal, plans, stats
 from .classroom import ClassroomError, Topics
 from .events import SCORING, TEMPLATES, Events, compare, estimate, examples, training
@@ -65,8 +67,8 @@ def roster_routes(web):
     def show(query):
         roster, people, today = Roster(root), classroom.register(root), web.today()
         last = roster.changes[-1] if roster.changes else None
-        return {"today": today, "me": personal.brief(root), "kinds": KINDS, "students": [p["id"] for p in people.list],
-                "names": classroom.names(root, people) if query.get("names") == "1" else {},
+        return {"today": today, "me": personal.brief(root, web.names), "kinds": KINDS, "students": [p["id"] for p in people.list],
+                "named": web.names, "names": classroom.names(root, people) if web.names and query.get("names") == "1" else {},
                 "groups": [{**g, "students": roster.at(g["id"], today)} for g in roster.groups],
                 "contests": [{**head({"id": f.name, **t}), **({"locked": True} if t.get("locked") else {})} for t, f in classroom.traces(root)],
                 "members": roster.history(), "undo": last and {"id": last["id"], "text": last["text"]}}
@@ -167,6 +169,16 @@ def track_routes(web):
                 "students": sorted(({"id": x, "cells": [c["scores"][x].get(p["label"], False) for p in c["problems"]], "rate": stats.rate(c, x), "rank": stats.rank(c, x)} for x in people),
                                    key=lambda x: x["rank"]),
                 "names": list(classroom.GROUP), "code": plans.files(web.root, c["id"])}
+
+    @web.route("GET", "/api/timeline")
+    def timeline(query):
+        folder = next((f for t, f in classroom.traces(web.root) if f.name == query.get("id") and not t.get("locked")), None)
+        if not folder:
+            raise ClassroomError("未找到该比赛，或比赛尚未结束")
+        trace = json.loads((folder / "trace.json").read_text("utf-8"))
+        owner, known = classroom.register(web.root).owner, classroom.accounts(folder)
+        # 学生换成全部比赛里的编号，文件里即使有姓名也不返回
+        return {**trace, "students": [{"id": owner[known.get(str(s["uid"]), (folder.name, str(s["uid"])))], **{k: v for k, v in s.items() if k not in ("uid", "name")}} for s in trace["students"]]}
 
     @web.route("POST", "/api/contest/topics")
     def topics(v):

@@ -22,13 +22,17 @@ from pathlib import Path
 
 from . import __version__, algogauge, algohone, api, connect, hoj, install, mcp, plugins, roster, studio, track, web
 from .hydro_export import ExportError, read_export
+from .local import PAGES
 from .timeline import build
 
 
 def html(data, note=""):
-    template = Path(__file__).with_name("report.html").read_text("utf-8")
-    text = json.dumps({**data, "note": note}, ensure_ascii=False, separators=(",", ":"))
-    return template.replace("/*DATA*/null", text.replace("<", "\\u003c"))
+    """时段分数图，一个文件，离线也能打开。"""
+    text = json.dumps({**data, "note": note}, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    program = (PAGES / "report.js").read_text("utf-8").replace("</script", "<\\/script")
+    return ('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>时段分数图</title>'
+            '<style>:root{color-scheme:light dark}html,body,#root{height:100%;margin:0}</style></head><body><div id="root"></div>'
+            f'<script type="application/json" id="data">{text}</script><script>{program}</script></body></html>')
 
 
 def main():
