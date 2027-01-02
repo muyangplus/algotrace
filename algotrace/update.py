@@ -1,6 +1,6 @@
 """python -m algotrace update：检查并安装算迹的新版本。
 
-版本信息和安装包都可以来自官网、GitHub、npm 及其镜像，只采用 npm 签名正确的版本，安装包与签名中的摘要一致才安装，见 signature.py。
+版本信息和安装包都可以来自官网、GitHub 及其加速源，只采用签名正确的版本，安装包与签名中的摘要一致才安装，见 signature.py。
 更新日志取自核对过的安装包。线路清单与算砚共用，由官网维护，只决定从哪里读取。做法参照算砚：默认每天检查，网页打开时先询问，没有打开时由 MCP 服务在后台安装。
 
 替换和恢复程序文件在 swap.py。下载的文件、设置和检查结果都在程序文件夹的 .update/ 里。
@@ -30,11 +30,11 @@ from . import __version__, swap
 from .busy import TASKS, users
 from .classroom import ClassroomError
 from .connect import dump
-from .signature import PACKAGE, matches, signed
+from .signature import matches, signed
 
 REPO = "muyangplus/algotrace"
-ROOTS = {"site": "https://www.muyangplus.top/dl/", "github": "https://github.com/", "npm": "https://registry.npmjs.org/"}
-NAMES = {"site": "官网", "github": "GitHub", "npm": "npm"}
+ROOTS = {"site": "https://www.muyangplus.top/dl/", "github": "https://github.com/"}
+NAMES = {"site": "官网", "github": "GitHub"}
 DIRECT = [(i, i, n, "{url}") for i, n in NAMES.items()]
 INFO = "algotrace-update.json"
 PAGE = f"{ROOTS['github']}{REPO}/releases/latest"
@@ -69,39 +69,36 @@ def reason(e):
 
 
 def parse_lines(text):
-    """读线路清单。-> (版本, [(编号, 来源, 名称, 地址写法)])；写错的镜像只跳过它自己。"""
+    """读线路清单。-> (版本, [(编号, 来源, 名称, 地址写法)])；写错的加速源只跳过它自己。"""
     raw = json.loads(text)
     if raw["schema"] != 1 or not isinstance(raw["version"], int):
         raise ValueError("无法识别线路清单")
     found = {}
     for s in raw["sources"]:
-        kind = {"github": "release", "npm": "package"}.get(s["id"])
-        if not kind or s["bases"][kind] != ROOTS[s["id"]]:
+        if s["id"] != "github" or s["bases"]["release"] != ROOTS["github"]:
             continue
         for m in s["mirrors"][:20]:
             try:
-                shape = m["urls"][kind]
+                shape = m["urls"]["release"]
                 if re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,79}", m["id"]) and m["id"] not in ("auto", *NAMES) and re.fullmatch(r"https://[a-z0-9.-]+\.[a-z0-9-]+/(?:[\w.~%/-]{0,200}/)?\{(?:url|path)\}", shape):
                     found.setdefault(m["id"], (m["id"], s["id"], str(m.get("name") or m["id"])[:40], shape))
             except (KeyError, TypeError):
                 continue
     if not found:
-        raise ValueError("线路清单没有可用的镜像")
+        raise ValueError("线路清单没有可用的加速源")
     return raw["version"], list(found.values())
 
 
-def parse_info(source, data):
+def parse_info(data):
     """读一条线路返回的版本信息。-> {version, integrity}；签名不正确时报错。"""
     try:
         raw = json.loads(data)
-        if source == "npm":
-            raw = {"version": raw["dist-tags"]["latest"], **raw["versions"][raw["dist-tags"]["latest"]]["dist"]}
-        version, integrity, signatures = raw["version"], raw["integrity"], raw.get("signatures")
+        version, integrity, sig = raw["version"], raw["integrity"], raw.get("signature")
     except (ValueError, KeyError, TypeError, AttributeError):
         raise ValueError("无法解析版本信息") from None
     if not isinstance(version, str) or not re.fullmatch(r"\d{1,6}\.\d{1,6}\.\d{1,6}", version) or not isinstance(integrity, str):
         raise ValueError("无法解析版本信息")
-    if not signed(version, integrity, signatures):
+    if not signed(version, integrity, sig):
         raise ValueError("签名不正确，已忽略")
     return {"version": version, "integrity": integrity}
 
@@ -222,7 +219,7 @@ class Updater:
         return data
 
     def lines(self):
-        """本机现有的镜像清单，不联网。刚取得的优先，否则用较新的一份。"""
+        """本机现有的加速源清单，不联网。刚取得的优先，否则用较新的一份。"""
         kept, found = self.saved().get("lines") or {}, []
         for text in (kept.get("text"), BUILT_IN.read_text("utf-8")):
             with contextlib.suppress(ValueError, KeyError, TypeError, StopIteration, AttributeError):
@@ -245,8 +242,7 @@ class Updater:
         """版本信息的地址；指定版本时为安装包的地址。"""
         _, source, _, shape = line
         file = f"algotrace-{version}.tgz" if version else INFO
-        path = {"site": f"algotrace/{file}", "github": f"{REPO}/releases/{f'download/v{version}' if version else 'latest/download'}/{file}",
-                "npm": f"{PACKAGE}/-/{file}" if version else PACKAGE}[source]
+        path = {"site": f"algotrace/{file}", "github": f"{REPO}/releases/{f'download/v{version}' if version else 'latest/download'}/{file}"}[source]
         return shape.replace("{url}", self.roots[source] + path).replace("{path}", path)
 
     def refresh_lines(self):
@@ -327,7 +323,7 @@ class Updater:
 
         def one(line):
             try:
-                answers.put((line, parse_info(line[1], self.read(self.address(line), 8 << 20, 8, {"Accept": "application/vnd.npm.install-v1+json"} if line[1] == "npm" else ())), None))
+                answers.put((line, parse_info(self.read(self.address(line), 65536, 8)), None))
             except Exception as e:
                 answers.put((line, None, e))
         for x in lines:
@@ -347,11 +343,10 @@ class Updater:
         return found, list(why.values())
 
     def query(self):
-        """自动时先直接查询，GitHub 和 npm 都不通才查询镜像。镜像的内容可能较旧，取其中最新的版本。"""
-        official = ("github", "npm")
+        """自动时先直接查询，GitHub 不通才查询加速源。加速源的内容可能较旧，取其中最新的版本。"""
         if self.settings()["mirror"] == "auto":
-            found, why = self.ask(DIRECT, official)
-            if not any(i in official for i, _ in found):
+            found, why = self.ask(DIRECT, ("github",))
+            if not any(i == "github" for i, _ in found):
                 self.refresh_lines()
                 more = self.ask(self.lines())
                 found, why = found + more[0], why + more[1]
@@ -360,7 +355,7 @@ class Updater:
         if not found:
             raise ClassroomError("无法查询新版本，请检查网络，或在更新设置中更换线路、填写代理。\n" + "\n".join(why))
         best, old = max((x for _, x in found), key=lambda x: order(x["version"])), self.saved().get("latest") or {}
-        if old.get("integrity") and order(old["version"]) > order(best["version"]) and not any(i in official for i, _ in found):
+        if old.get("integrity") and order(old["version"]) > order(best["version"]) and not any(i == "github" for i, _ in found):
             best = {k: old[k] for k in ("version", "integrity")}
         now, notes = self.installed(), []
         if order(best["version"]) > order(now):
@@ -583,7 +578,7 @@ def main(argv):
     switch = {"choices": ("on", "off")}
     ap.add_argument("--daily", **switch, help="是否每天检查更新，默认 on")
     ap.add_argument("--auto", **switch, help="是否自动安装：网页打开时先询问，未打开时由 MCP 服务在后台安装，默认 on")
-    ap.add_argument("--mirror", help="检查和下载的线路：auto、site（官网）、github、npm，或镜像的编号")
+    ap.add_argument("--mirror", help="检查和下载的线路：auto、site（官网）、github，或加速源的编号")
     ap.add_argument("--proxy", help='代理地址，例如 http://127.0.0.1:7890；使用 "" 清除')
     args = ap.parse_args(argv)
     u = Updater()

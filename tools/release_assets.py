@@ -1,43 +1,47 @@
-"""python tools/release_assets.py [文件夹]：在 npm 发布成功后，生成 GitHub Release 和官网使用的文件。
+"""python tools/release_assets.py [文件夹]：生成 GitHub Release 和官网使用的文件，由发版流程运行。
 
-  algotrace-<版本>.tgz   安装包，直接取自 npm，逐字节相同，npm 的签名因此对它有效
+  algotrace-<版本>.tgz   更新包，内容取自当前提交，不含测试、网页源码和文档图片
   algotrace-update.json  版本、摘要和签名，供算迹检查新版本
   notes.md               该版本的更新日志，用作 Release 的说明，不上传
 
-版本号取自当前程序。npm 发布后通常要几分钟才能查到，最多等待 20 分钟。
+私钥从环境变量 UPDATE_SIGNING_KEY 读取。需要 git 和 openssl。
 """
+import base64
+import hashlib
 import json
+import os
+import subprocess
 import sys
-import time
+import tempfile
 from pathlib import Path
-from urllib import request
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from algotrace import __version__, signature, update  # noqa: E402
 
+FILES = ["algotrace", "dsh", "docs", ":(exclude)docs/images", "CHANGELOG.md", "README.md", "LICENSE", "package.json"]
 
-def make(folder, version=__version__, registry=update.ROOTS["npm"], wait=1200):
+
+def sign(text, key):
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "key"      # 该文件夹只有当前用户可以读取
+        path.write_bytes(key.replace("\r\n", "\n").strip().encode() + b"\n")
+        r = subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(path)], input=text.encode(), capture_output=True)
+    if r.returncode:
+        sys.exit("[错误] openssl 无法使用该私钥签名，请检查 UPDATE_SIGNING_KEY。")
+    return base64.b64encode(r.stdout).decode()
+
+
+def make(folder, key, version=__version__):
     notes = update.parse_notes((ROOT / "CHANGELOG.md").read_text("utf-8"))
     if "dev" in version or not notes or notes[0]["version"] != version:
         sys.exit(f"[错误] {version} 不是正式版本，或更新日志的第一节不是该版本。")
-    end = time.monotonic() + wait
-    while True:
-        try:
-            with request.urlopen(request.Request(registry + signature.PACKAGE, headers={"Cache-Control": "no-cache"}), timeout=30) as r:
-                dist = json.load(r)["versions"][version]["dist"]
-            with request.urlopen(f"{registry}{signature.PACKAGE}/-/algotrace-{version}.tgz", timeout=120) as r:
-                data = r.read()
-            break
-        except (OSError, KeyError, ValueError) as e:
-            if time.monotonic() > end:
-                sys.exit(f"[错误] npm 上仍查不到或不能下载 {version}：{e!r}")
-            time.sleep(15)
-    info = {"version": version, "integrity": dist["integrity"], "signatures": dist.get("signatures")}
-    if not signature.signed(**info):
-        sys.exit("[错误] npm 的签名无法用 signature.py 内置的公钥核对。npm 可能已更换公钥，请勿发布，处理方法见 docs/releasing.md。")
-    if not signature.matches(data, info["integrity"]):
-        sys.exit("[错误] 下载的安装包与摘要不一致。")
+    data = subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive", "--format=tar.gz", "--prefix=package/", "HEAD", *FILES],
+                          cwd=ROOT, check=True, capture_output=True).stdout
+    integrity = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
+    info = {"version": version, "integrity": integrity, "signature": sign(signature.message(version, integrity), key)}
+    if not signature.signed(version, integrity, info["signature"]):
+        sys.exit("[错误] 私钥与 algotrace/signature.py 中的公钥不对应，使用者将无法更新，已停止。")
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"algotrace-{version}.tgz").write_bytes(data)
@@ -47,4 +51,6 @@ def make(folder, version=__version__, registry=update.ROOTS["npm"], wait=1200):
 
 
 if __name__ == "__main__":
-    print("已生成", make(sys.argv[1] if len(sys.argv) > 1 else ROOT / "dist"))
+    if not os.environ.get("UPDATE_SIGNING_KEY"):
+        sys.exit("[错误] 未提供私钥，请设置 UPDATE_SIGNING_KEY。")
+    print("已生成", make(sys.argv[1] if len(sys.argv) > 1 else ROOT / "dist", os.environ["UPDATE_SIGNING_KEY"]))

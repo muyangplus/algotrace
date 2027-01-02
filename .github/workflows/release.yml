@@ -1,5 +1,4 @@
 # 只能手动运行：Actions → release → Run workflow。合并 PR 不会发布。步骤见 docs/releasing.md。
-# npm 的 trusted publishing 绑定了这个文件名，不要改名，也不要改成由其他工作流调用。
 name: release
 
 on:
@@ -13,24 +12,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
       - name: Check the branch and version
         run: |
-          VERSION=$(node -p "require('./package.json').version")
+          VERSION=$(python -c "import algotrace; print(algotrace.__version__)")
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::只能从 main 分支发布"
             exit 1
@@ -45,38 +37,27 @@ jobs:
             echo "::error::v$VERSION 已经发布过"
             exit 1
           fi
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
       - run: python -m unittest discover -s tests
         env:
           PYTHONUTF8: "1"
-      - name: Publish npm package
-        run: |
-          # 首个版本由所有者在本机发布；中途失败后重新运行时，也不重复发布。
-          if [ "$(npm view "@muyangplus/algotrace@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
-            echo "npm 上已有 $VERSION，跳过"
-            exit 0
-          fi
-          # setup-node 会写入空的令牌，它会让 npm 不使用 OIDC。
-          unset NODE_AUTH_TOKEN NPM_TOKEN NPM_CONFIG_USERCONFIG
-          rm -f "$HOME/.npmrc" "$RUNNER_TEMP/.npmrc"
-          npm publish --provenance --access public
 
+  # 私钥只在这一步可用：环境 release 仅允许 main 分支使用，此处不运行测试，也不安装第三方程序。
   release:
-    needs: publish
+    needs: test
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
+    environment: release
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      # 等待 npm 同步新版本，并核对签名
-      - run: python tools/release_assets.py dist
+      - name: Pack and sign
+        run: python3 tools/release_assets.py dist
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION=$(python -c "import algotrace; print(algotrace.__version__)")
+          VERSION=$(python3 -c "import algotrace; print(algotrace.__version__)")
           gh release create "v$VERSION" "dist/algotrace-$VERSION.tgz" dist/algotrace-update.json --latest --target "$GITHUB_SHA" --title "v$VERSION" --notes-file dist/notes.md

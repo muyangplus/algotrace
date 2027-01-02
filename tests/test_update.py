@@ -28,11 +28,11 @@ REPO = Path(__file__).resolve().parent.parent
 NEW = "99.1.0"
 SECRET = 123456789
 POINT = signature.times(SECRET, signature.G)
-KEYS = {"test": base64.b64encode(b"\0" * 27 + POINT[0].to_bytes(32, "big") + POINT[1].to_bytes(32, "big")).decode()}
+KEYS = [base64.b64encode(POINT[0].to_bytes(32, "big") + POINT[1].to_bytes(32, "big")).decode()]
 
 
 def sign(text, k=987654321):
-    """用测试的密钥签名，格式与 npm 相同。"""
+    """用测试的密钥签名，格式与 openssl 相同。"""
     part, r = signature.N, signature.times(k, signature.G)[0] % signature.N
     s = pow(k, -1, part) * (int.from_bytes(hashlib.sha256(text.encode()).digest(), "big") + r * SECRET) % part
     body = b"".join(bytes([2, len(x)]) + x for x in (n.to_bytes(n.bit_length() // 8 + 1, "big") for n in (r, s)))
@@ -41,7 +41,7 @@ def sign(text, k=987654321):
 
 def dist(version, data):
     integrity = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
-    return {"integrity": integrity, "signatures": [{"keyid": "test", "sig": sign(f"{signature.PACKAGE}@{version}:{integrity}")}]}
+    return {"integrity": integrity, "signature": sign(signature.message(version, integrity))}
 
 
 def program(folder, version, **extra):
@@ -66,7 +66,7 @@ def pack(folder):
 
 
 class Lines:
-    """模拟的官网、GitHub、npm 和它们的镜像，由地址的第一段区分；down 中的不能连接，old 中的仍为旧版本。"""
+    """模拟的官网、GitHub 和加速源，由地址的第一段区分；down 中的不能连接，old 中的仍为旧版本。"""
 
     def __init__(self, test, data, version=NEW):
         self.hits, self.down, self.old, self.bad = [], set(), {}, set()
@@ -87,8 +87,6 @@ class Lines:
                     body = data[:-1] + b"x" if name in me.bad else data
                 elif self.path.endswith("/algotrace-update.json"):
                     body = json.dumps({"version": version, **info}).encode()
-                elif self.path.endswith(signature.PACKAGE):
-                    body = json.dumps({"dist-tags": {"latest": version}, "versions": {version: {"dist": info}}}).encode()
                 else:
                     body = None
                 self.send_response(404 if body is None else 200)
@@ -102,7 +100,7 @@ class Lines:
         test.addCleanup(server.shutdown)
         self.url = f"http://127.0.0.1:{server.server_port}"
         self.roots = {k: f"{self.url}/{k}/" for k in update.ROOTS}
-        self.mirrors = [("gh-mirror", "github", "加速源", self.url + "/gh-mirror/{path}"), ("npm-mirror", "npm", "镜像源", self.url + "/npm-mirror/{path}")]
+        self.mirrors = [("gh-mirror", "github", "加速源一", self.url + "/gh-mirror/{path}"), ("other-mirror", "github", "加速源二", self.url + "/other-mirror/{path}")]
 
     def put(self, data, version=NEW):
         self.version, self.data, self.info = version, data, dist(version, data)
@@ -174,25 +172,25 @@ class Zip(Base):
         """一条线路的内容不对时换下一条；全部不对时不安装。"""
         self.release()
         before = self.files()
-        self.net.bad = {"site", "github", "npm", "gh-mirror", "npm-mirror"}
+        self.net.bad = {"site", "github", "gh-mirror", "other-mirror"}
         self.u.check()
         self.assertIn("未能取得更新日志", self.u.state()["notes"][0]["text"])
         self.fails("内容与签名不一致", self.u.install)
         self.assertIn("内容与签名不一致", self.u.state()["error"])
         self.assertEqual(self.files(), before)
-        self.net.bad.remove("npm-mirror")
+        self.net.bad.remove("other-mirror")
         self.u.install()
         self.assertEqual(self.u.installed(), NEW)
 
     def test_lines_for_checking(self):
         """能直接连接时不查询镜像；不能时，检查和下载都可以只用镜像或官网。"""
         self.release()
-        self.net.down = {"github"}
+        self.net.down = {"site"}
         self.u.query()
-        self.assertEqual({h.split("/")[1] for h in self.net.hits if "tgz" not in h} & {"gh-mirror", "npm-mirror"}, set())
-        for only in ("site", "gh-mirror", "npm-mirror"):
+        self.assertEqual({h.split("/")[1] for h in self.net.hits if "tgz" not in h} & {"gh-mirror", "other-mirror"}, set())
+        for only in ("site", "gh-mirror", "other-mirror"):
             shutil.rmtree(self.old / ".update")
-            self.net.down = {"site", "github", "npm", "gh-mirror", "npm-mirror"} - {only}
+            self.net.down = {"site", "github", "gh-mirror", "other-mirror"} - {only}
             self.u.check()
             self.assertEqual((self.u.state()["latest"], self.u.state()["notes"][0]["text"]), (NEW, f"### 新增\n\n- {NEW} 的改动"), only)
         self.u.install()
@@ -200,38 +198,37 @@ class Zip(Base):
 
     def test_chosen_line(self):
         self.release()
-        self.u.configure(mirror="npm-mirror")
+        self.u.configure(mirror="other-mirror")
         self.u.check()
         self.u.install()
-        self.assertEqual((self.net.seen(), self.u.installed()), ({"npm-mirror"}, NEW))
+        self.assertEqual((self.net.seen(), self.u.installed()), ({"other-mirror"}, NEW))
         self.net.mirrors = []
         self.fails("已失效", self.u.check)
 
     def test_forged_and_stale_information(self):
         """伪造的版本不采用；镜像仍为旧版本时，取各条线路中最新的，也不退回。"""
         self.release()
-        self.net.down = {"github", "npm"}
+        self.net.down = {"github"}
         good, data = self.net.info, self.net.data
-        forged = {**dist("99.9.0", data), "signatures": good["signatures"]}
+        forged = {**dist("99.9.0", data), "signature": good["signature"]}
         self.net.old = {"site": ("99.9.0", data, forged), "gh-mirror": ("0.3.0", data, dist("0.3.0", data))}
         self.u.check()
         self.assertEqual(self.u.state()["latest"], NEW)
-        self.net.down.add("npm-mirror")
+        self.net.down.add("other-mirror")
         self.u.check()
         self.assertEqual(self.u.state()["latest"], NEW)
         self.net.down.add("gh-mirror")
         self.fails("签名不正确", self.u.check)
 
     def test_signature(self):
-        v, i = "0.11.1", "sha512-yG9RBKaq0uoGJLu5tuSdvju6HVVpM3zSrrRmjFYKBjCoxGfHR+julgeEnNnB1+DPUlGEX2VzMlkNydp/+IHKAw=="
-        sig = "MEUCICCqKcf2n9GKU/sNkXd6iHlZ+ieJ1ksTj4ouWSG5SZLaAiEA+5nHS+sqp10JBXe7UI93tGo1e6fKoo6i1tBpb3gUzBM="
-        key, text = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEY6Ya7W++7aUPzvMTrezH6Ycx3c+HOKYCcNGybJZSCJq/fd7Qa8uuAKtdIkUQtQiEKERhAmE5lMMJhP8OkDOa2g==", f"@muyangplus/algohone@{v}:{i}"
-        self.assertTrue(signature.verify(key, text, sig))        # npm 对算砚 0.11.1 的真实签名
-        self.assertFalse(signature.verify(key, text.replace(v, "0.11.2"), sig))
-        for bad in ("", "x", "AAAA", sig[:-8], base64.b64encode(b"\x30\x06\x02\x01\x00\x02\x01\x00").decode(), None):
-            self.assertFalse(signature.verify(key, text, bad), bad)
-        for bad in (None, {}, [None], [{"keyid": "other", "sig": sig}], [{"keyid": "test"}]):
+        i = self.release() and self.net.info["integrity"]
+        good = self.net.info["signature"]
+        self.assertTrue(signature.signed(NEW, i, good))
+        self.assertFalse(signature.signed("99.1.1", i, good))
+        for bad in ("", "x", "AAAA", good[:-8], base64.b64encode(b"\x30\x06\x02\x01\x00\x02\x01\x00").decode(), None, [good]):
             self.assertFalse(signature.signed(NEW, i, bad), bad)
+        with mock.patch.object(signature, "KEYS", []):
+            self.assertFalse(signature.signed(NEW, i, good))
         self.assertFalse(signature.matches(b"", None))
 
     def test_ways(self):
@@ -239,16 +236,16 @@ class Zip(Base):
         with mock.patch.object(Updater, "speed", lambda _, u: speeds.get(u.split("/")[2], 0)):
             names = [n for n, _ in self.u.ways("1.2.3")]
             self.assertEqual(names[:3], ["ghproxy.net", "ghfast.top", "GitHub"])
-            self.assertEqual(set(names[3:]), {"官网", "npm", "gh-proxy.com", "华为云", "腾讯云", "npmmirror"})
+            self.assertEqual(set(names[3:]), {"官网", "gh-proxy.com"})
             speeds["github.com"] = 250
             self.assertEqual(self.u.ways("1.2.3")[0][0], "GitHub")
         address = {x[0]: (self.u.address(x), self.u.address(x, "1.2.3")) for x in self.u.every()}
         self.assertEqual(address["ghfast.top"][1], "https://ghfast.top/https://github.com/muyangplus/algotrace/releases/download/v1.2.3/algotrace-1.2.3.tgz")
-        self.assertEqual(address["registry.npmmirror.com"], ("https://registry.npmmirror.com/@muyangplus/algotrace", "https://registry.npmmirror.com/@muyangplus/algotrace/-/algotrace-1.2.3.tgz"))
+        self.assertEqual(address["site"][0], "https://www.muyangplus.top/dl/algotrace/algotrace-update.json")
         for bad in ("http://a.com/{url}", "https://a.com/x", "https://u@a.com/{url}", "https://a.com:1/{url}"):
             text = json.loads(update.BUILT_IN.read_text("utf-8"))
             next(s for s in text["sources"] if s["id"] == "github")["mirrors"][0]["urls"]["release"] = bad
-            self.assertEqual(len(update.parse_lines(json.dumps(text))[1]), 5, bad)
+            self.assertEqual(len(update.parse_lines(json.dumps(text))[1]), 2, bad)
 
     def test_broken_version_is_not_installed(self):
         new = program(self.tmp / "new", NEW)
@@ -474,29 +471,33 @@ class Page(Base):
 
 
 class Package(unittest.TestCase):
-    def test_release_package(self):
-        """npm 生成的安装包能被当前程序解开，并能生成发布用的文件。"""
-        npm = shutil.which("npm")
-        if not npm:
-            self.skipTest("需要 npm")
+    def test_release_files(self):
+        """发版流程生成的文件能被当前程序核对和解开。"""
+        openssl = shutil.which("openssl")
+        if not (REPO / ".git").exists() or not shutil.which("git") or not openssl:
+            self.skipTest("需要 git 仓库和 openssl")
         sys.path.insert(0, str(REPO / "tools"))
         self.addCleanup(sys.path.remove, str(REPO / "tools"))
         import release_assets
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(signature, "KEYS", KEYS):
-            subprocess.run([npm, "pack", "--ignore-scripts", "--pack-destination", d], cwd=REPO, check=True, capture_output=True)
-            data = next(Path(d).glob("*.tgz")).read_bytes()
-            names = Updater(Path(d)).unpack(data)
-            self.assertTrue({"algotrace/start.py", "algotrace/lines.json", "algotrace/skills/algotrace/SKILL.md", "docs/installation.md", "CHANGELOG.md", "dsh/host.js"} <= set(names), names)
-            self.assertFalse([n for n in names if n.startswith(("tests/", "web/", "docs/images/")) or "__pycache__" in n])
-            version = next(n["version"] for n in update.parse_notes((REPO / "CHANGELOG.md").read_text("utf-8")))
-            net = Lines(self, data, version)
-            release_assets.make(Path(d) / "out", version, net.roots["npm"], 0)
-            info = update.parse_info("site", (Path(d) / "out" / update.INFO).read_bytes())
-            self.assertTrue(info["version"] == version and signature.matches((Path(d) / "out" / f"algotrace-{version}.tgz").read_bytes(), info["integrity"]))
-            self.assertTrue((Path(d) / "out" / "notes.md").read_text("utf-8").strip())
-            net.info = {**net.info, "signatures": []}
-            with self.assertRaises(SystemExit):
-                release_assets.make(Path(d) / "out", version, net.roots["npm"], 0)
+        version = next(n["version"] for n in update.parse_notes((REPO / "CHANGELOG.md").read_text("utf-8")))
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            subprocess.run([openssl, "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(d / "key")], check=True, capture_output=True)
+            public = subprocess.run([openssl, "ec", "-in", str(d / "key"), "-pubout", "-outform", "DER"], check=True, capture_output=True).stdout
+            key = (d / "key").read_text()
+            with mock.patch.object(signature, "KEYS", KEYS), self.assertRaises(SystemExit):
+                release_assets.make(d / "out", key, version)
+            self.assertFalse((d / "out").exists())
+            with mock.patch.object(signature, "KEYS", [*KEYS, base64.b64encode(public).decode()]):
+                release_assets.make(d / "out", key, version)
+                info, data = update.parse_info((d / "out" / update.INFO).read_bytes()), (d / "out" / f"algotrace-{version}.tgz").read_bytes()
+            self.assertTrue(info["version"] == version and signature.matches(data, info["integrity"]))
+            self.assertTrue((d / "out" / "notes.md").read_text("utf-8").strip())
+            names = Updater(d).unpack(data)
+            self.assertTrue({"algotrace/start.py", "algotrace/skills/algotrace/SKILL.md", "docs/installation.md", "CHANGELOG.md", "dsh/host.js", "package.json"} <= set(names), names)
+            self.assertFalse([n for n in names if n.startswith(("tests/", "web/", "docs/images/"))])
+            self.assertNotIn(b"\r\n", (d / ".update" / "new" / "algotrace" / "start.py").read_bytes())
+            self.assertRaises(SystemExit, release_assets.make, d / "out", key, "9.9.9")
 
 
 if __name__ == "__main__":

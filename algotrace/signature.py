@@ -1,15 +1,14 @@
-"""核对 npm 对算迹安装包的签名。镜像、加速源和官网提供的版本信息都以此判断真伪，做法与算砚相同。
+"""核对更新包的签名。官网、GitHub 和加速源提供的版本信息都以此判断真伪。
 
-npm 对“包名@版本:摘要”签名（ECDSA P-256），摘要是安装包的 SHA-512。标准库没有这种算法，此处只实现核对，不涉及密钥的保密。
+发版流程用私钥对“algotrace 版本 摘要”签名（ECDSA P-256，SHA-256），摘要是更新包的 SHA-512，见 docs/releasing.md。
+私钥由仓库所有者保管。标准库没有这种算法，此处只实现核对，不涉及密钥的保密。
 """
 import base64
 import hashlib
 import re
 
-PACKAGE = "@muyangplus/algotrace"
-# https://registry.npmjs.org/-/npm/v1/keys 。npm 更换公钥后，须先用旧公钥能核对的版本加入新公钥，见 docs/releasing.md
-KEYS = {"SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U":
-        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEY6Ya7W++7aUPzvMTrezH6Ycx3c+HOKYCcNGybJZSCJq/fd7Qa8uuAKtdIkUQtQiEKERhAmE5lMMJhP8OkDOa2g=="}
+# 公钥，即 ssh-keygen 生成的 .pub 文件中间的一段。更换密钥时先加入新公钥并发版，再停用旧密钥
+KEYS = []
 P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
 N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
 G = (0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296, 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5)
@@ -55,7 +54,7 @@ def numbers(sig):
 
 
 def verify(key, text, sig):
-    """key 是公钥（SPKI，Base64），sig 是签名（DER，Base64）。"""
+    """key 是公钥（Base64，末尾 64 字节为坐标），sig 是签名（DER，Base64）。"""
     try:
         raw = base64.b64decode(key)[-64:]
         r, s = numbers(base64.b64decode(sig, validate=True))
@@ -66,10 +65,13 @@ def verify(key, text, sig):
     return bool(at) and at[0] % N == r
 
 
-def signed(version, integrity, signatures, package=PACKAGE):
-    """版本和摘要是否确由 npm 签名。"""
-    return isinstance(signatures, list) and any(isinstance(x, dict) and x.get("keyid") in KEYS and isinstance(x.get("sig"), str)
-                                               and verify(KEYS[x["keyid"]], f"{package}@{version}:{integrity}", x["sig"]) for x in signatures[:10])
+def message(version, integrity):
+    return f"algotrace {version} {integrity}"
+
+
+def signed(version, integrity, sig):
+    """版本和摘要是否确由算迹的密钥签名。"""
+    return isinstance(sig, str) and any(verify(key, message(version, integrity), sig) for key in KEYS)
 
 
 def matches(data, integrity):
