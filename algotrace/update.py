@@ -1,13 +1,13 @@
 """python -m algotrace update：检查并安装算迹的新版本。
 
-版本、更新日志和安装包的 SHA-256 只向 GitHub 的接口直接查询；安装包可以从镜像下载，与 SHA-256 一致才安装。
-线路清单与算砚共用，由官网维护，只决定从哪里下载。做法参照算砚：默认每天检查，网页打开时先询问，没有打开时由 MCP 服务在后台安装。
+版本信息和安装包都可以来自官网、GitHub、npm 及其镜像，只采用 npm 签名正确的版本，安装包与签名中的摘要一致才安装，见 signature.py。
+更新日志取自核对过的安装包。线路清单与算砚共用，由官网维护，只决定从哪里读取。做法参照算砚：默认每天检查，网页打开时先询问，没有打开时由 MCP 服务在后台安装。
 
 替换和恢复程序文件在 swap.py。下载的文件、设置和检查结果都在程序文件夹的 .update/ 里。
 """
 import argparse
 import contextlib
-import hashlib
+import gzip
 import io
 import json
 import os
@@ -15,12 +15,14 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import threading
 import time
-import zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPException
 from pathlib import Path
+from queue import Empty, Queue
 from urllib import error, request
 from urllib.parse import urlsplit
 
@@ -28,11 +30,14 @@ from . import __version__, swap
 from .busy import TASKS, users
 from .classroom import ClassroomError
 from .connect import dump
+from .signature import PACKAGE, matches, signed
 
 REPO = "muyangplus/algotrace"
-GITHUB = "https://github.com/"
-API = f"https://api.github.com/repos/{REPO}/releases?per_page=20"
-PAGE = f"{GITHUB}{REPO}/releases/latest"
+ROOTS = {"site": "https://www.muyangplus.top/dl/", "github": "https://github.com/", "npm": "https://registry.npmjs.org/"}
+NAMES = {"site": "官网", "github": "GitHub", "npm": "npm"}
+DIRECT = [(i, i, n, "{url}") for i, n in NAMES.items()]
+INFO = "algotrace-update.json"
+PAGE = f"{ROOTS['github']}{REPO}/releases/latest"
 LINES = "https://www.muyangplus.top/dl/lines.json"
 BUILT_IN = Path(__file__).with_name("lines.json")
 OFF = "ALGOTRACE_NO_UPDATE"
@@ -64,25 +69,53 @@ def reason(e):
 
 
 def parse_lines(text):
-    """读线路清单。-> (版本, [(编号, 名称, 地址写法)], 测速参数)；写错的镜像只跳过它自己。"""
+    """读线路清单。-> (版本, [(编号, 来源, 名称, 地址写法)])；写错的镜像只跳过它自己。"""
     raw = json.loads(text)
     if raw["schema"] != 1 or not isinstance(raw["version"], int):
         raise ValueError("无法识别线路清单")
-    source = next(s for s in raw["sources"] if s["id"] == "github" and s["bases"]["release"] == GITHUB)
     found = {}
-    for m in source["mirrors"][:20]:
-        try:
-            shape = m["urls"]["release"]
-            if re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,79}", m["id"]) and m["id"] not in ("auto", "direct") and re.fullmatch(r"https://[a-z0-9.-]+\.[a-z0-9-]+/(?:[\w.~%/-]{0,200}/)?\{(?:url|path)\}", shape):
-                found.setdefault(m["id"], (m["id"], str(m.get("name") or m["id"])[:40], shape))
-        except (KeyError, TypeError):
+    for s in raw["sources"]:
+        kind = {"github": "release", "npm": "package"}.get(s["id"])
+        if not kind or s["bases"][kind] != ROOTS[s["id"]]:
             continue
+        for m in s["mirrors"][:20]:
+            try:
+                shape = m["urls"][kind]
+                if re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,79}", m["id"]) and m["id"] not in ("auto", *NAMES) and re.fullmatch(r"https://[a-z0-9.-]+\.[a-z0-9-]+/(?:[\w.~%/-]{0,200}/)?\{(?:url|path)\}", shape):
+                    found.setdefault(m["id"], (m["id"], s["id"], str(m.get("name") or m["id"])[:40], shape))
+            except (KeyError, TypeError):
+                continue
+    if not found:
+        raise ValueError("线路清单没有可用的镜像")
     return raw["version"], list(found.values())
+
+
+def parse_info(source, data):
+    """读一条线路返回的版本信息。-> {version, integrity}；签名不正确时报错。"""
+    try:
+        raw = json.loads(data)
+        if source == "npm":
+            raw = {"version": raw["dist-tags"]["latest"], **raw["versions"][raw["dist-tags"]["latest"]]["dist"]}
+        version, integrity, signatures = raw["version"], raw["integrity"], raw.get("signatures")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise ValueError("无法解析版本信息") from None
+    if not isinstance(version, str) or not re.fullmatch(r"\d{1,6}\.\d{1,6}\.\d{1,6}", version) or not isinstance(integrity, str):
+        raise ValueError("无法解析版本信息")
+    if not signed(version, integrity, signatures):
+        raise ValueError("签名不正确，已忽略")
+    return {"version": version, "integrity": integrity}
+
+
+def parse_notes(text):
+    """更新日志 -> [{version, text}]"""
+    parts = re.split(r"^## (.+)$", text.replace("\r\n", "\n"), flags=re.M)
+    found = [(re.match(r"\d+\.\d+\.\d+(?![\w.])", a), b) for a, b in zip(parts[1::2], parts[2::2])]
+    return [{"version": m[0], "text": b.strip()[:20000]} for m, b in found if m][:20]
 
 
 class Updater:
     def __init__(self, root=swap.ROOT, restart=None):
-        self.root, self.restart, self.api, self.lines_url = Path(root), restart, API, LINES
+        self.root, self.restart, self.roots, self.lines_url = Path(root), restart, ROOTS, LINES
         self.here = swap.area(self.root)
         self.file, self.writing, self.active, self.say = self.here / "state.json", threading.Lock(), None, ""
 
@@ -121,9 +154,9 @@ class Updater:
                 good = False
             if not good:
                 raise ClassroomError("代理地址应为 http://<地址>:<端口>，例如 http://127.0.0.1:7890")
-        names = ["auto", "direct", *(m[0] for m in self.lines())]
+        names = ["auto", *(m[0] for m in self.every())]
         if "mirror" in change and now["mirror"] not in names:
-            raise ClassroomError("没有该下载线路，可选：" + "、".join(names))
+            raise ClassroomError("没有该线路，可选：" + "、".join(names))
         self.save(settings=now)
 
     # ── 现在的情况 ──
@@ -143,25 +176,26 @@ class Updater:
                 return "branch"
         return "plugin" if "node_modules" in self.root.parts else "zip"
 
-    def manual(self, kind, info):
+    @staticmethod
+    def manual(kind):
         """不能由算迹安装时，说明更新的方法。"""
         if kind == "branch":
             return "程序由 Git 取得，且不在 main 分支，请使用 Git 更新。"
         if kind == "plugin":
             return "程序由 DeepSeek Harness 安装，请使用原来的安装命令重新安装插件。"
-        return "" if kind == "git" or info.get("sha256") else f"该版本未提供更新包，请从发布页下载：{PAGE}"
+        return ""
 
     def state(self):
         saved, now, kind, settings = self.saved(), self.installed(), self.kind(), self.settings()
         info = saved.get("latest") or {}
         newer = order(info.get("version")) > order(now)
-        manual = self.manual(kind, info) if newer else ""
+        manual = self.manual(kind) if newer else ""
         out = {"running": __version__, "installed": now, "restart": now != __version__, "restartable": bool(self.restart), "git": kind == "git",
                "latest": info.get("version"), "checked": saved.get("checked"), "error": saved.get("error"), "last": saved.get("last"),
                "available": newer, "installable": newer and not manual, "manual": manual, "active": self.active, "say": self.say,
                "notes": [n for n in info.get("notes", []) if order(n["version"]) > order(now)] if newer else [],
                "tasks": [TASKS[k] for k in TASKS if k in users(self.root)], "settings": settings,
-               "mirrors": [{"id": i, "name": n} for i, n, _ in self.lines()]}
+               "mirrors": [{"id": i, "source": s, "name": n} for i, s, n, _ in self.every()]}
         later = saved.get("later") or {}
         wants = out["restart"] or settings["check"] and settings["auto"] and out["installable"]
         return {**out, "ask": bool(wants and not (later.get("subject") == self.subject(out) and later.get("until", 0) > time.time()))}
@@ -188,13 +222,32 @@ class Updater:
         return data
 
     def lines(self):
-        """本机现有的线路清单，不联网。刚取得的优先，否则用较新的一份。"""
+        """本机现有的镜像清单，不联网。刚取得的优先，否则用较新的一份。"""
         kept, found = self.saved().get("lines") or {}, []
         for text in (kept.get("text"), BUILT_IN.read_text("utf-8")):
             with contextlib.suppress(ValueError, KeyError, TypeError, StopIteration, AttributeError):
                 found.append(parse_lines(text))
         fresh = 0 <= time.time() - kept.get("at", 0) < 6 * HOUR
         return (found[0] if fresh else max(found, key=lambda x: x[0]))[1] if found else []
+
+    def every(self):
+        return DIRECT + self.lines()
+
+    def chosen(self):
+        """设置中选择的线路，自动时为全部。"""
+        mirror = self.settings()["mirror"]
+        lines = [x for x in self.every() if mirror in ("auto", x[0])]
+        if not lines:
+            raise ClassroomError("所选的线路已失效，请在更新设置中重新选择。")
+        return lines
+
+    def address(self, line, version=None):
+        """版本信息的地址；指定版本时为安装包的地址。"""
+        _, source, _, shape = line
+        file = f"algotrace-{version}.tgz" if version else INFO
+        path = {"site": f"algotrace/{file}", "github": f"{REPO}/releases/{f'download/v{version}' if version else 'latest/download'}/{file}",
+                "npm": f"{PACKAGE}/-/{file}" if version else PACKAGE}[source]
+        return shape.replace("{url}", self.roots[source] + path).replace("{path}", path)
 
     def refresh_lines(self):
         if 0 <= time.time() - (self.saved().get("lines") or {}).get("at", 0) < 6 * HOUR:
@@ -216,78 +269,108 @@ class Updater:
                     got += part
         except (OSError, HTTPException, ValueError):
             pass
-        return len(got) / max(time.monotonic() - began, .001) if got.startswith(b"PK") else 0
+        return len(got) / max(time.monotonic() - began, .001) if got.startswith(b"\x1f\x8b") else 0
 
-    def ways(self, url, mirror):
-        """-> [(名称, 地址)]，快的在前。相差不到两成时按清单的先后，不通的留在最后。"""
-        ways = [("direct", "GitHub", url)]
-        if url.startswith(GITHUB):
-            ways += [(i, n, shape.replace("{url}", url).replace("{path}", url[len(GITHUB):])) for i, n, shape in self.lines()]
-        if mirror != "auto":
-            ways = [w for w in ways if w[0] == mirror]
-            if not ways:
-                raise ClassroomError("所选的下载线路已失效，请在更新设置中重新选择。")
+    def ways(self, version):
+        """-> [(名称, 安装包的地址)]，快的在前。相差不到两成时按清单的先后，不通的留在最后。"""
+        ways = [(x[2], self.address(x, version)) for x in self.chosen()]
         if len(ways) > 1:
-            with ThreadPoolExecutor(4) as pool:
-                left = [[w, v] for w, v in zip(ways, pool.map(lambda w: self.speed(w[2]), ways))]
+            with ThreadPoolExecutor(len(ways)) as pool:
+                left = list(zip(ways, pool.map(lambda w: self.speed(w[1]), ways)))
             ways = []
             while left:
                 top = max(v for _, v in left)
                 ways.append(left.pop(next(i for i, (_, v) in enumerate(left) if v >= top * .8))[0])
-        return [(name, url) for _, name, url in ways]
+        return ways
 
     def download(self, info):
-        """-> 与 SHA-256 一致的安装包"""
-        mirror = self.settings()["mirror"]
-        if mirror != "direct":
+        """-> 与签名中的摘要一致的安装包。已经下载过时直接使用。"""
+        kept = self.here / "package.tgz"
+        with contextlib.suppress(OSError):
+            data = kept.read_bytes()
+            if matches(data, info["integrity"]):
+                return data
+        if self.settings()["mirror"] == "auto":
             self.refresh_lines()
         why = []
-        for name, url in self.ways(info["url"], mirror):
+        for name, url in self.ways(info["version"]):
             self.tell(f"正在从 {name} 下载")
             try:
                 data, began = io.BytesIO(), time.monotonic()
                 with self.open(url, 20) as r:
+                    size = int(r.headers.get("Content-Length") or 0)
                     while True:
                         part = r.read1(1 << 16)
                         if not part:
                             break
                         data.write(part)
-                        if data.tell() > info["size"]:
-                            break
+                        if data.tell() > LIMIT:
+                            raise OSError("返回的内容过长")
                         if time.monotonic() - began > 600:
                             raise OSError("下载时间过长")
-                        self.say = f"正在从 {name} 下载，{data.tell() * 100 // info['size']}%"
+                        if size:
+                            self.say = f"正在从 {name} 下载，{min(data.tell() * 100 // size, 100)}%"
                 data = data.getvalue()
-                if hashlib.sha256(data).hexdigest() != info["sha256"]:
-                    raise OSError("内容与 GitHub 提供的校验值不一致，已丢弃")
+                if not matches(data, info["integrity"]):
+                    raise OSError("内容与签名不一致，已丢弃")
+                with contextlib.suppress(OSError):      # 存不下时，安装前重新下载
+                    kept.write_bytes(data)
                 return data
             except (OSError, HTTPException, ValueError) as e:
                 why.append(f"{name}：{reason(e)}")
         raise ClassroomError("下载失败。\n" + "\n".join(why))
 
     # ── 检查 ──
+    def ask(self, lines, enough=()):
+        """同时查询各条线路，enough 中的任意一条成功后不再等待。-> ([(编号, 版本信息)], [失败的原因])"""
+        answers, found, why, end = Queue(), [], {x[0]: f"{x[2]}：连接超时" for x in lines}, time.monotonic() + 15
+
+        def one(line):
+            try:
+                answers.put((line, parse_info(line[1], self.read(self.address(line), 8 << 20, 8, {"Accept": "application/vnd.npm.install-v1+json"} if line[1] == "npm" else ())), None))
+            except Exception as e:
+                answers.put((line, None, e))
+        for x in lines:
+            threading.Thread(target=one, args=(x,), daemon=True).start()
+        for _ in lines:
+            try:
+                line, info, e = answers.get(timeout=max(end - time.monotonic(), .01))
+            except Empty:
+                break
+            if info:
+                found.append((line[0], info))
+                del why[line[0]]
+                if line[0] in enough:
+                    break
+            else:
+                why[line[0]] = f"{line[2]}：{reason(e)}"
+        return found, list(why.values())
+
     def query(self):
-        try:
-            releases = json.loads(self.read(self.api, 4 << 20, headers={"Accept": "application/vnd.github+json"}))
-            found = []
-            for r in releases:
-                m = re.fullmatch(r"v(\d+\.\d+\.\d+)", r["tag_name"])
-                if not m or r["draft"] or r["prerelease"]:
-                    continue
-                item = {"version": m[1], "text": r["body"] or ""}
-                for a in r["assets"]:
-                    digest = re.fullmatch(r"sha256:([0-9a-f]{64})", a.get("digest") or "")
-                    if a["name"] == f"algotrace-{m[1]}.zip" and digest and 0 < a["size"] <= LIMIT:
-                        item.update(sha256=digest[1], size=a["size"], url=a["browser_download_url"])
-                found.append(item)
-            found.sort(key=lambda x: order(x["version"]), reverse=True)
-            best = found[0]
-        except (OSError, HTTPException) as e:
-            raise ClassroomError(f"无法从 GitHub 查询新版本：{reason(e)}。请检查网络，或在更新设置中填写代理。") from None
-        except (ValueError, KeyError, TypeError, IndexError):
-            raise ClassroomError("无法解析 GitHub 返回的版本信息，请稍后重试。") from None
-        self.save(checked=int(time.time()), error=None, latest={**{k: v for k, v in best.items() if k != "text"},
-                                                                "notes": [{"version": x["version"], "text": x["text"][:20000]} for x in found]})
+        """自动时先直接查询，GitHub 和 npm 都不通才查询镜像。镜像的内容可能较旧，取其中最新的版本。"""
+        official = ("github", "npm")
+        if self.settings()["mirror"] == "auto":
+            found, why = self.ask(DIRECT, official)
+            if not any(i in official for i, _ in found):
+                self.refresh_lines()
+                more = self.ask(self.lines())
+                found, why = found + more[0], why + more[1]
+        else:
+            found, why = self.ask(self.chosen())
+        if not found:
+            raise ClassroomError("无法查询新版本，请检查网络，或在更新设置中更换线路、填写代理。\n" + "\n".join(why))
+        best, old = max((x for _, x in found), key=lambda x: order(x["version"])), self.saved().get("latest") or {}
+        if old.get("integrity") and order(old["version"]) > order(best["version"]) and not any(i in official for i, _ in found):
+            best = {k: old[k] for k in ("version", "integrity")}
+        now, notes = self.installed(), []
+        if order(best["version"]) > order(now):
+            try:
+                with tarfile.open(fileobj=io.BytesIO(self.download(best)), mode="r:gz") as z:
+                    notes = [n for n in parse_notes(z.extractfile("package/CHANGELOG.md").read().decode("utf-8")) if order(n["version"]) > order(now)]
+            except (ClassroomError, tarfile.TarError, OSError, EOFError, KeyError, AttributeError, ValueError):
+                pass        # 仍然提示有新版本，安装时会重新下载并说明原因
+            notes = notes or [{"version": best["version"], "text": f"未能取得更新日志，请在发布页查看：{PAGE}"}]
+        self.save(checked=int(time.time()), error=None, latest={**best, "notes": notes})
 
     @contextlib.contextmanager
     def exclusive(self, what):
@@ -325,7 +408,7 @@ class Updater:
         if tasks:
             raise ClassroomError(f"正在进行：{'、'.join(tasks)}。请在完成后更新。")
         with self.exclusive("install"):
-            if not self.saved().get("latest"):
+            if not (self.saved().get("latest") or {}).get("integrity"):
                 self.query()
             info, old, kind = self.saved()["latest"], self.installed(), self.kind()
             new = info["version"]
@@ -333,8 +416,8 @@ class Updater:
                 return
             if expect and expect != new:
                 raise ClassroomError(f"已有更新的版本 {new}，请重新确认。")
-            if self.manual(kind, info):
-                raise ClassroomError(self.manual(kind, info))
+            if self.manual(kind):
+                raise ClassroomError(self.manual(kind))
             try:
                 self.pull(new) if kind == "git" else self.replace(info)
             except OSError as e:
@@ -361,29 +444,31 @@ class Updater:
         except (OSError, subprocess.TimeoutExpired):
             return False
 
-    def unpack(self, data, version):
+    def unpack(self, data):
         """-> 安装包里的文件，已放在 .update/new"""
-        new, top, names = self.here / "new", f"algotrace-{version}/", []
+        new, top, names = self.here / "new", "package/", []
         shutil.rmtree(new, ignore_errors=True)
         try:
-            with zipfile.ZipFile(io.BytesIO(data)) as z:
-                if sum(x.file_size for x in z.infolist()) > 4 * LIMIT:
-                    raise ClassroomError("安装包的内容过大，已中止更新。")
-                for x in z.infolist():
-                    if x.is_dir():
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as z:
+                total = 0
+                for x in z:
+                    if x.isdir():
                         continue
-                    name, parts = x.filename[len(top):], x.filename[len(top):].split("/")
-                    if not x.filename.startswith(top) or parts[0].lower().rstrip(". ") in KEEP_OUT or any(p in ("", ".", "..") or re.search(r'[\\:*?"<>|]', p) for p in parts):
+                    total += x.size
+                    if total > 4 * LIMIT:
+                        raise ClassroomError("安装包的内容过大，已中止更新。")
+                    name, parts = x.name[len(top):], x.name[len(top):].split("/")
+                    if not x.isreg() or not x.name.startswith(top) or parts[0].lower().rstrip(". ") in KEEP_OUT or any(p in ("", ".", "..") or re.search(r'[\\:*?"<>|]', p) for p in parts):
                         raise ClassroomError("安装包中含有异常的文件路径，已中止更新。")
                     (new / name).parent.mkdir(parents=True, exist_ok=True)
-                    (new / name).write_bytes(z.read(x))
+                    (new / name).write_bytes(z.extractfile(x).read())
                     names.append(name)
-        except (zipfile.BadZipFile, EOFError):
+        except (tarfile.TarError, EOFError, zlib.error, gzip.BadGzipFile):
             raise ClassroomError("无法打开安装包，已中止更新。") from None
         return names
 
     def replace(self, info):
-        names = self.unpack(self.download(info), info["version"])
+        names = self.unpack(self.download(info))
         self.tell("正在检查新版本能否运行")
         if not self.trial(self.here / "new", info["version"]):
             raise ClassroomError("新版本无法在本机运行，已保留原有版本。可能需要更高版本的 Python，请查看更新日志。")
@@ -402,6 +487,8 @@ class Updater:
             raise
         swap.done(self.root)
         self.save(files=names)
+        with contextlib.suppress(OSError):
+            (self.here / "package.tgz").unlink()
 
     def git(self, *args, must=True):
         proxy = self.settings()["proxy"]
@@ -496,7 +583,7 @@ def main(argv):
     switch = {"choices": ("on", "off")}
     ap.add_argument("--daily", **switch, help="是否每天检查更新，默认 on")
     ap.add_argument("--auto", **switch, help="是否自动安装：网页打开时先询问，未打开时由 MCP 服务在后台安装，默认 on")
-    ap.add_argument("--mirror", help="下载线路：auto、direct，或镜像的编号")
+    ap.add_argument("--mirror", help="检查和下载的线路：auto、site（官网）、github、npm，或镜像的编号")
     ap.add_argument("--proxy", help='代理地址，例如 http://127.0.0.1:7890；使用 "" 清除')
     args = ap.parse_args(argv)
     u = Updater()

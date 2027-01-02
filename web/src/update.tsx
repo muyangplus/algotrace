@@ -78,6 +78,7 @@ function Window() {
   </Dialog.Popup></Dialog.Portal></Dialog.Root></div>
 }
 
+const LINES: [string, (m: Data) => boolean][] = [['直接连接', m => m.id === m.source], ['GitHub 加速源', m => m.source === 'github' && m.id !== 'github'], ['npm 镜像源', m => m.source === 'npm' && m.id !== 'npm']]
 /** 「设置」中的版本和更新设置。 */
 export function Version({ U }: { U: Data }) {
   const [busy, wait] = useState(false), { settings: o } = U
@@ -90,5 +91,5 @@ export function Version({ U }: { U: Data }) {
     {U.error && <p className="warnb pre" role="alert">{U.error}</p>}{U.manual && <p className="warnb">{U.manual}</p>}
     <div className="set mt">{turn('check', '每天检查更新')}{turn('auto', '自动安装新版本', !o.check)}</div>
     <Hint>{o.check && o.auto ? U.git ? '安装前先询问。程序由 Git 取得，存在未提交的改动时不更新。' : '网页打开时，安装前先询问；网页未打开时，由 Agent 平台中的算迹在后台安装。' : '发现新版本时，仅在「设置」处标记，不主动询问。'}更新不改动数据文件夹。{U.last && `最近一次更新：${U.last.from} 至 ${U.last.to}，${clock(U.last.at)}。`}</Hint>
-    <details className="more" open={o.proxy !== '' || o.mirror !== 'auto' || undefined}><summary>下载线路和代理</summary><Form key={o.mirror + o.proxy} on={save}><div className="fm"><label>下载线路<select name="mirror" defaultValue={o.mirror}><option value="auto">自动选择最快的线路</option><option value="direct">GitHub</option>{U.mirrors.map((m: Data) => <option key={m.id} value={m.id}>镜像 {m.name}</option>)}</select></label><label>代理地址，选填<input type="text" name="proxy" defaultValue={o.proxy} placeholder="例如 http://127.0.0.1:7890" /></label></div><Hint>版本信息和校验值直接从 GitHub 读取。安装包可以从镜像下载，与校验值一致才会安装。</Hint><Acts><button className="btn go">保存</button></Acts></Form></details></Card>
+    <details className="more" open={o.proxy !== '' || o.mirror !== 'auto' || undefined}><summary>更新线路和代理</summary><Form key={o.mirror + o.proxy} on={save}><div className="fm"><label>更新线路<select name="mirror" defaultValue={o.mirror}><option value="auto">自动选择</option>{LINES.map(([label, fits]) => <optgroup key={label} label={label}>{U.mirrors.filter(fits).map((m: Data) => <option key={m.id} value={m.id}>{m.name}</option>)}</optgroup>)}</select></label><label>代理地址，选填<input type="text" name="proxy" defaultValue={o.proxy} placeholder="例如 http://127.0.0.1:7890" /></label></div><Hint>检查新版本和下载均使用所选线路。自动选择时优先直接连接，无法连接时使用加速源和镜像源，下载使用最快的线路。任何线路提供的内容，签名正确才会安装。</Hint><Acts><button className="btn go">保存</button></Acts></Form></details></Card>
 }

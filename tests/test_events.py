@@ -209,7 +209,7 @@ class Pages(Server):
             server.server_close()
 
     def test_plugin_version(self):
-        """package.json 只供 DeepSeek Harness 安装插件，版本号要与算迹相同。"""
+        """package.json 用于发布到 npm 和安装 DeepSeek Harness 插件，版本号要与算迹相同。"""
         root = PAGES.parents[1]
         v = json.loads((root / "package.json").read_text("utf-8"))["version"]
         self.assertEqual(v.replace("-dev.", ".dev").replace("-rc.", "rc"), __version__)

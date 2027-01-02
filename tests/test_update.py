@@ -1,4 +1,5 @@
 """自动更新：查询、下载、核对、替换、中断后恢复，以及网页重新启动。"""
+import base64
 import contextlib
 import hashlib
 import io
@@ -8,23 +9,39 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
 import unittest
-import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 from urllib import request
 
-from algotrace import __version__, busy, swap, update
+from algotrace import __version__, busy, signature, swap, update
 from algotrace.classroom import ClassroomError
 from algotrace.update import Updater
 from algotrace.web import Web
 
 REPO = Path(__file__).resolve().parent.parent
 NEW = "99.1.0"
+SECRET = 123456789
+POINT = signature.times(SECRET, signature.G)
+KEYS = {"test": base64.b64encode(b"\0" * 27 + POINT[0].to_bytes(32, "big") + POINT[1].to_bytes(32, "big")).decode()}
+
+
+def sign(text, k=987654321):
+    """用测试的密钥签名，格式与 npm 相同。"""
+    part, r = signature.N, signature.times(k, signature.G)[0] % signature.N
+    s = pow(k, -1, part) * (int.from_bytes(hashlib.sha256(text.encode()).digest(), "big") + r * SECRET) % part
+    body = b"".join(bytes([2, len(x)]) + x for x in (n.to_bytes(n.bit_length() // 8 + 1, "big") for n in (r, s)))
+    return base64.b64encode(bytes([0x30, len(body)]) + body).decode()
+
+
+def dist(version, data):
+    integrity = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
+    return {"integrity": integrity, "signatures": [{"keyid": "test", "sig": sign(f"{signature.PACKAGE}@{version}:{integrity}")}]}
 
 
 def program(folder, version, **extra):
@@ -33,35 +50,47 @@ def program(folder, version, **extra):
     (folder / "README.md").write_text("说明 " + version, "utf-8")
     p = folder / "algotrace" / "__init__.py"
     p.write_text(re.sub(r'__version__ = "[^"]+"', f'__version__ = "{version}"', p.read_text("utf-8")), "utf-8")
+    (folder / "CHANGELOG.md").write_text(f"# 更新日志\n\n## {version}（2027-01-02）\n\n### 新增\n\n- {version} 的改动\n\n## 0.0.1（2026-12-01）\n\n- 旧版本\n", "utf-8")
     for name, text in extra.items():
         (folder / name).write_text(text, "utf-8")
     return folder
 
 
-def pack(folder, version=NEW):
+def pack(folder):
     out = io.BytesIO()
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    with tarfile.open(fileobj=out, mode="w:gz") as z:
         for f in sorted(folder.rglob("*")):
             if f.is_file() and "__pycache__" not in f.parts:
-                z.write(f, f"algotrace-{version}/{f.relative_to(folder).as_posix()}")
+                z.add(f, "package/" + f.relative_to(folder).as_posix())
     return out.getvalue()
 
 
-class GitHub:
-    """模拟的 GitHub 接口、下载地址和镜像。"""
+class Lines:
+    """模拟的官网、GitHub、npm 和它们的镜像，由地址的第一段区分；down 中的不能连接，old 中的仍为旧版本。"""
 
     def __init__(self, test, data, version=NEW):
-        self.data, self.served, self.hits = data, {}, []
-        gh = self
+        self.hits, self.down, self.old, self.bad = [], set(), {}, set()
+        self.put(data, version)
+        me = self
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *a):
                 pass
 
             def do_GET(self):
-                gh.hits.append(self.path)
+                me.hits.append(self.path)
                 name = self.path.split("/")[1]
-                body = json.dumps(gh.releases).encode() if name == "api" else gh.served.get(name, gh.data if name == "file" else None)
+                version, data, info = me.old.get(name, (me.version, me.data, me.info))
+                if name in me.down:
+                    body = None
+                elif self.path.endswith(f"/algotrace-{version}.tgz"):
+                    body = data[:-1] + b"x" if name in me.bad else data
+                elif self.path.endswith("/algotrace-update.json"):
+                    body = json.dumps({"version": version, **info}).encode()
+                elif self.path.endswith(signature.PACKAGE):
+                    body = json.dumps({"dist-tags": {"latest": version}, "versions": {version: {"dist": info}}}).encode()
+                else:
+                    body = None
                 self.send_response(404 if body is None else 200)
                 self.send_header("Content-Length", str(len(body or b"")))
                 self.end_headers()
@@ -72,11 +101,14 @@ class GitHub:
         test.addCleanup(server.server_close)
         test.addCleanup(server.shutdown)
         self.url = f"http://127.0.0.1:{server.server_port}"
-        self.releases = [self.release(version, data), self.release("0.0.1"), {**self.release("100.0.0"), "prerelease": True}, {**self.release("1.0.0"), "tag_name": "nightly"}]
+        self.roots = {k: f"{self.url}/{k}/" for k in update.ROOTS}
+        self.mirrors = [("gh-mirror", "github", "加速源", self.url + "/gh-mirror/{path}"), ("npm-mirror", "npm", "镜像源", self.url + "/npm-mirror/{path}")]
 
-    def release(self, version, data=None):
-        return {"tag_name": "v" + version, "draft": False, "prerelease": False, "body": f"### 新增\n\n- {version} 的改动", "assets": [] if data is None else [
-            {"name": f"algotrace-{version}.zip", "digest": "sha256:" + hashlib.sha256(data).hexdigest(), "size": len(data), "browser_download_url": self.url + "/file"}]}
+    def put(self, data, version=NEW):
+        self.version, self.data, self.info = version, data, dist(version, data)
+
+    def seen(self):
+        return {h.split("/")[1] for h in self.hits}
 
 
 class Base(unittest.TestCase):
@@ -89,7 +121,7 @@ class Base(unittest.TestCase):
         (self.old / "data" / "roster.json").write_text("学生", "utf-8")
         self.u = Updater(self.old)
         self.u.lines_url = "http://127.0.0.1:9/"
-        for p in (mock.patch.object(update, "__version__", "0.3.0"), mock.patch.dict(os.environ)):
+        for p in (mock.patch.object(update, "__version__", "0.3.0"), mock.patch.object(signature, "KEYS", KEYS), mock.patch.dict(os.environ)):
             p.start()
             self.addCleanup(p.stop)
         for k in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"):
@@ -97,9 +129,15 @@ class Base(unittest.TestCase):
 
     def release(self, **extra):
         new = program(self.tmp / "new", NEW, **{"新文件.md": "新", **extra})
-        self.gh = GitHub(self, pack(new))
-        self.u.api = self.gh.url + "/api"
+        self.serve(pack(new))
         return new
+
+    def serve(self, data):
+        self.net = Lines(self, data)
+        self.u.roots = self.net.roots
+        p = mock.patch.object(Updater, "lines", lambda _: self.net.mirrors)
+        p.start()
+        self.addCleanup(p.stop)
 
     def files(self):
         return {f.relative_to(self.old).as_posix(): f.read_bytes() for f in self.old.rglob("*")
@@ -126,64 +164,113 @@ class Zip(Base):
         self.assertFalse((self.old / ".update" / "pending.json").exists())
         # 下一版不再有的文件会删除，使用者自己的文件仍然不动
         newer = program(self.tmp / "newer", "99.2.0")
-        data = pack(newer, "99.2.0")
-        self.gh.data, self.gh.releases = data, [self.gh.release("99.2.0", data)]
+        self.net.put(pack(newer), "99.2.0")
         self.u.check()
         self.u.install()
         self.assertNotIn("新文件.md", self.files())
         self.assertIn("我的笔记.txt", self.files())
 
     def test_wrong_content_is_refused(self):
+        """一条线路的内容不对时换下一条；全部不对时不安装。"""
         self.release()
         before = self.files()
+        self.net.bad = {"site", "github", "npm", "gh-mirror", "npm-mirror"}
         self.u.check()
-        self.gh.data = self.gh.data[:-1] + b"x"
-        self.fails("校验值不一致", self.u.install)
-        self.assertIn("校验值不一致", self.u.state()["error"])
+        self.assertIn("未能取得更新日志", self.u.state()["notes"][0]["text"])
+        self.fails("内容与签名不一致", self.u.install)
+        self.assertIn("内容与签名不一致", self.u.state()["error"])
         self.assertEqual(self.files(), before)
-
-    def test_mirrors(self):
-        """从镜像下载时，仍按 GitHub 提供的 SHA-256 核对；内容不对时换下一条线路。"""
-        self.release()
-        self.u.check()
-        ways = [("坏镜像", self.gh.url + "/bad"), ("好镜像", self.gh.url + "/file")]
-        self.gh.served["bad"] = b"PK" + b"x" * 1000
-        with mock.patch.object(Updater, "ways", lambda *a: ways):
-            self.u.install()
+        self.net.bad.remove("npm-mirror")
+        self.u.install()
         self.assertEqual(self.u.installed(), NEW)
 
+    def test_lines_for_checking(self):
+        """能直接连接时不查询镜像；不能时，检查和下载都可以只用镜像或官网。"""
+        self.release()
+        self.net.down = {"github"}
+        self.u.query()
+        self.assertEqual({h.split("/")[1] for h in self.net.hits if "tgz" not in h} & {"gh-mirror", "npm-mirror"}, set())
+        for only in ("site", "gh-mirror", "npm-mirror"):
+            shutil.rmtree(self.old / ".update")
+            self.net.down = {"site", "github", "npm", "gh-mirror", "npm-mirror"} - {only}
+            self.u.check()
+            self.assertEqual((self.u.state()["latest"], self.u.state()["notes"][0]["text"]), (NEW, f"### 新增\n\n- {NEW} 的改动"), only)
+        self.u.install()
+        self.assertEqual(self.u.installed(), NEW)
+
+    def test_chosen_line(self):
+        self.release()
+        self.u.configure(mirror="npm-mirror")
+        self.u.check()
+        self.u.install()
+        self.assertEqual((self.net.seen(), self.u.installed()), ({"npm-mirror"}, NEW))
+        self.net.mirrors = []
+        self.fails("已失效", self.u.check)
+
+    def test_forged_and_stale_information(self):
+        """伪造的版本不采用；镜像仍为旧版本时，取各条线路中最新的，也不退回。"""
+        self.release()
+        self.net.down = {"github", "npm"}
+        good, data = self.net.info, self.net.data
+        forged = {**dist("99.9.0", data), "signatures": good["signatures"]}
+        self.net.old = {"site": ("99.9.0", data, forged), "gh-mirror": ("0.3.0", data, dist("0.3.0", data))}
+        self.u.check()
+        self.assertEqual(self.u.state()["latest"], NEW)
+        self.net.down.add("npm-mirror")
+        self.u.check()
+        self.assertEqual(self.u.state()["latest"], NEW)
+        self.net.down.add("gh-mirror")
+        self.fails("签名不正确", self.u.check)
+
+    def test_signature(self):
+        v, i = "0.11.1", "sha512-yG9RBKaq0uoGJLu5tuSdvju6HVVpM3zSrrRmjFYKBjCoxGfHR+julgeEnNnB1+DPUlGEX2VzMlkNydp/+IHKAw=="
+        sig = "MEUCICCqKcf2n9GKU/sNkXd6iHlZ+ieJ1ksTj4ouWSG5SZLaAiEA+5nHS+sqp10JBXe7UI93tGo1e6fKoo6i1tBpb3gUzBM="
+        key, text = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEY6Ya7W++7aUPzvMTrezH6Ycx3c+HOKYCcNGybJZSCJq/fd7Qa8uuAKtdIkUQtQiEKERhAmE5lMMJhP8OkDOa2g==", f"@muyangplus/algohone@{v}:{i}"
+        self.assertTrue(signature.verify(key, text, sig))        # npm 对算砚 0.11.1 的真实签名
+        self.assertFalse(signature.verify(key, text.replace(v, "0.11.2"), sig))
+        for bad in ("", "x", "AAAA", sig[:-8], base64.b64encode(b"\x30\x06\x02\x01\x00\x02\x01\x00").decode(), None):
+            self.assertFalse(signature.verify(key, text, bad), bad)
+        for bad in (None, {}, [None], [{"keyid": "other", "sig": sig}], [{"keyid": "test"}]):
+            self.assertFalse(signature.signed(NEW, i, bad), bad)
+        self.assertFalse(signature.matches(b"", None))
+
     def test_ways(self):
-        url, speeds = "https://github.com/a/b.zip", {"https://github.com/a/b.zip": 70, "https://ghfast.top/https://github.com/a/b.zip": 100, "https://ghproxy.net/https://github.com/a/b.zip": 300}
-        with mock.patch.object(Updater, "speed", lambda _, u: speeds.get(u, 0)):
-            names = [n for n, _ in self.u.ways(url, "auto")]
-            self.assertEqual(names, ["ghproxy.net", "ghfast.top", "GitHub", "gh-proxy.com"])
-            speeds[url] = 250
-            self.assertEqual(self.u.ways(url, "auto")[0][0], "GitHub")
-        self.assertEqual(self.u.ways(url, "ghfast.top"), [("ghfast.top", "https://ghfast.top/" + url)])
-        self.assertEqual(self.u.ways(url, "direct"), [("GitHub", url)])
-        with self.assertRaises(ClassroomError):
-            self.u.ways(url, "gone")
+        speeds = {"ghfast.top": 100, "ghproxy.net": 300, "github.com": 70}
+        with mock.patch.object(Updater, "speed", lambda _, u: speeds.get(u.split("/")[2], 0)):
+            names = [n for n, _ in self.u.ways("1.2.3")]
+            self.assertEqual(names[:3], ["ghproxy.net", "ghfast.top", "GitHub"])
+            self.assertEqual(set(names[3:]), {"官网", "npm", "gh-proxy.com", "华为云", "腾讯云", "npmmirror"})
+            speeds["github.com"] = 250
+            self.assertEqual(self.u.ways("1.2.3")[0][0], "GitHub")
+        address = {x[0]: (self.u.address(x), self.u.address(x, "1.2.3")) for x in self.u.every()}
+        self.assertEqual(address["ghfast.top"][1], "https://ghfast.top/https://github.com/muyangplus/algotrace/releases/download/v1.2.3/algotrace-1.2.3.tgz")
+        self.assertEqual(address["registry.npmmirror.com"], ("https://registry.npmmirror.com/@muyangplus/algotrace", "https://registry.npmmirror.com/@muyangplus/algotrace/-/algotrace-1.2.3.tgz"))
         for bad in ("http://a.com/{url}", "https://a.com/x", "https://u@a.com/{url}", "https://a.com:1/{url}"):
             text = json.loads(update.BUILT_IN.read_text("utf-8"))
-            text["sources"][0]["mirrors"][0]["urls"]["release"] = bad
-            self.assertEqual(len(update.parse_lines(json.dumps(text))[1]), 2, bad)
+            next(s for s in text["sources"] if s["id"] == "github")["mirrors"][0]["urls"]["release"] = bad
+            self.assertEqual(len(update.parse_lines(json.dumps(text))[1]), 5, bad)
 
     def test_broken_version_is_not_installed(self):
         new = program(self.tmp / "new", NEW)
         (new / "algotrace" / "web.py").write_text("import 没有这个模块\n", "utf-8")
-        self.gh = GitHub(self, pack(new))
-        self.u.api, before = self.gh.url + "/api", self.files()
+        self.serve(pack(new))
+        before = self.files()
         self.u.check()
         self.fails("无法在本机运行", self.u.install)
         self.assertEqual(self.files(), before)
 
     def test_strange_paths(self):
-        for name in (f"algotrace-{NEW}/../x", f"algotrace-{NEW}/data/x", f"algotrace-{NEW}/Data./x", "other/x", f"algotrace-{NEW}/a\\..\\x", f"algotrace-{NEW}/C:x", f"algotrace-{NEW}/.git/hooks/x"):
+        for name in ("package/../x", "package/data/x", "package/Data./x", "other/x", "package/a\\..\\x", "package/C:x", "package/.git/hooks/x"):
             out = io.BytesIO()
-            with zipfile.ZipFile(out, "w") as z:
-                z.writestr("x", b"")
-                z.infolist()[0].filename = name
-            self.fails("异常的文件路径", self.u.unpack, out.getvalue(), NEW)
+            with tarfile.open(fileobj=out, mode="w:gz") as z:
+                z.addfile(tarfile.TarInfo(name))
+            self.fails("异常的文件路径", self.u.unpack, out.getvalue())
+        out, link = io.BytesIO(), tarfile.TarInfo("package/x")
+        link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
+        with tarfile.open(fileobj=out, mode="w:gz") as z:
+            z.addfile(link)
+        self.fails("异常的文件路径", self.u.unpack, out.getvalue())
+        self.fails("无法打开安装包", self.u.unpack, b"x" * 100)
 
     def test_failure_halfway_restores(self):
         self.release()
@@ -198,7 +285,7 @@ class Zip(Base):
         for f in sorted((self.tmp / "new" / "algotrace").glob("*.py"))[:8]:       # 多改几个文件
             f.write_text(f.read_text("utf-8") + "\n# 新\n", "utf-8")
         data = pack(self.tmp / "new")
-        self.gh.data, self.gh.releases = data, [self.gh.release(NEW, data)]
+        self.net.put(data)
         self.u.check()
         with mock.patch.object(swap, "put", put):
             self.fails("仍为原有版本", self.u.install)
@@ -250,16 +337,18 @@ class Zip(Base):
         self.release()
         self.u.configure(check=False)
         self.u.automatic(True)
-        self.assertEqual(self.gh.hits, [])
+        self.assertEqual(self.net.hits, [])
         self.u.configure(check=True)
         self.u.automatic()
-        self.assertEqual((self.u.installed(), self.gh.hits), ("0.3.0", ["/api"]))
+        self.assertEqual((self.u.installed(), self.u.state()["latest"]), ("0.3.0", NEW))
+        time.sleep(.3)      # 其余线路的查询可能稍后才到
+        hits = len(self.net.hits)
         with busy.using("web", self.old):
             self.u.automatic(True)
         self.u.configure(auto=False)
         self.assertFalse(self.u.state()["ask"])
         self.u.automatic(True)
-        self.assertEqual((self.u.installed(), self.gh.hits), ("0.3.0", ["/api"]))
+        self.assertEqual((self.u.installed(), len(self.net.hits)), ("0.3.0", hits))
         self.u.configure(auto=True)
         self.u.automatic(True)
         self.assertEqual(self.u.installed(), NEW)
@@ -274,23 +363,14 @@ class Zip(Base):
         for bad in ({"mirror": "x"}, {"proxy": "127.0.0.1"}, {"proxy": "socks5://127.0.0.1:1"}, {"check": "on"}, {"other": 1}):
             with self.assertRaises(ClassroomError):
                 self.u.configure(**bad)
-        self.u.configure(proxy=" http://127.0.0.1:9 ", mirror="ghfast.top")
-        self.assertEqual((self.u.settings()["proxy"], self.u.settings()["mirror"]), ("http://127.0.0.1:9", "ghfast.top"))
-        self.fails("无法从 GitHub 查询", self.u.check)
+        self.u.configure(proxy=" http://127.0.0.1:9 ", mirror="gh-mirror")
+        self.assertEqual((self.u.settings()["proxy"], self.u.settings()["mirror"]), ("http://127.0.0.1:9", "gh-mirror"))
+        self.fails("无法查询新版本", self.u.check)
         self.assertEqual(self.u.state()["latest"], NEW)     # 保留上次的结果
         self.u.configure(proxy="")
         self.fails("请重新确认", self.u.install, "99.0.0")
-        self.gh.releases = {"message": "x"}
+        self.net.info = {"message": "x"}
         self.fails("无法解析", self.u.check)
-
-    def test_no_package(self):
-        self.release()
-        self.gh.releases[0]["assets"] = []
-        self.u.check()
-        s = self.u.state()
-        self.assertEqual((s["available"], s["installable"], s["ask"]), (True, False, False))
-        self.assertIn("releases/latest", s["manual"])
-        self.fails("未提供更新包", self.u.install)
 
     def test_order(self):
         L = ["0.2.1", "0.3.0.dev0", "0.3.0", "0.3.1", "0.10.0"]
@@ -319,9 +399,7 @@ class Git(Base):
         program_.write_text(program_.read_text("utf-8").replace('"0.3.0"', f'"{NEW}"'), "utf-8")
         self.git(origin, "commit", "-am", "2")
         self.git(origin, "tag", "v" + NEW)
-        self.gh = GitHub(self, b"")
-        self.gh.releases[0]["assets"] = []
-        self.u.api = self.gh.url + "/api"
+        self.serve(b"")
         self.u.check()
 
     def test_fast_forward(self):
@@ -366,7 +444,7 @@ class Page(Base):
         """从命令行打开网页，更新并重新启动：网址不变，运行的是新版本。"""
         self.release()
         driver = self.tmp / "run.py"
-        driver.write_text(f"import sys\nsys.path.insert(0, {str(self.old)!r})\nfrom algotrace import update, web\nupdate.API, update.LINES = {self.u.api!r}, 'http://127.0.0.1:9/'\nweb.main([{str(self.old / 'data')!r}, '--no-open'])\n", "utf-8")
+        driver.write_text(f"import sys\nsys.path.insert(0, {str(self.old)!r})\nfrom algotrace import signature, update, web\nsignature.KEYS = {KEYS!r}\nupdate.ROOTS, update.LINES = {self.u.roots!r}, 'http://127.0.0.1:9/'\nweb.main([{str(self.old / 'data')!r}, '--no-open'])\n", "utf-8")
         p = subprocess.Popen([sys.executable, str(driver)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, "PYTHONUTF8": "1", update.OFF: "1"})
         self.addCleanup(p.stdout.close)
         url = re.search(r"http://\S+", p.stdout.readline().decode())[0]
@@ -397,17 +475,28 @@ class Page(Base):
 
 class Package(unittest.TestCase):
     def test_release_package(self):
-        """发布用的更新包能被当前程序解开。"""
-        if not (REPO / ".git").exists() or not shutil.which("git"):
-            self.skipTest("需要 git 仓库")
+        """npm 生成的安装包能被当前程序解开，并能生成发布用的文件。"""
+        npm = shutil.which("npm")
+        if not npm:
+            self.skipTest("需要 npm")
         sys.path.insert(0, str(REPO / "tools"))
         self.addCleanup(sys.path.remove, str(REPO / "tools"))
-        import make_package
-        with tempfile.TemporaryDirectory() as d:
-            path = make_package.make(d, version=NEW)
-            names = Updater(Path(d)).unpack(path.read_bytes(), NEW)
-            self.assertIn("algotrace/start.py", names)
-            self.assertIn("docs/installation.md", names)
+        import release_assets
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(signature, "KEYS", KEYS):
+            subprocess.run([npm, "pack", "--ignore-scripts", "--pack-destination", d], cwd=REPO, check=True, capture_output=True)
+            data = next(Path(d).glob("*.tgz")).read_bytes()
+            names = Updater(Path(d)).unpack(data)
+            self.assertTrue({"algotrace/start.py", "algotrace/lines.json", "algotrace/skills/algotrace/SKILL.md", "docs/installation.md", "CHANGELOG.md", "dsh/host.js"} <= set(names), names)
+            self.assertFalse([n for n in names if n.startswith(("tests/", "web/", "docs/images/")) or "__pycache__" in n])
+            version = next(n["version"] for n in update.parse_notes((REPO / "CHANGELOG.md").read_text("utf-8")))
+            net = Lines(self, data, version)
+            release_assets.make(Path(d) / "out", version, net.roots["npm"], 0)
+            info = update.parse_info("site", (Path(d) / "out" / update.INFO).read_bytes())
+            self.assertTrue(info["version"] == version and signature.matches((Path(d) / "out" / f"algotrace-{version}.tgz").read_bytes(), info["integrity"]))
+            self.assertTrue((Path(d) / "out" / "notes.md").read_text("utf-8").strip())
+            net.info = {**net.info, "signatures": []}
+            with self.assertRaises(SystemExit):
+                release_assets.make(Path(d) / "out", version, net.roots["npm"], 0)
 
 
 if __name__ == "__main__":
