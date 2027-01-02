@@ -116,8 +116,11 @@ class Sandbox(unittest.TestCase):
         self.assertEqual(self.go("volatile int x=1;while(x);", seconds=0.5).status, "TLE")
         self.assertEqual(self.go("return 3;").status, "RE")
         self.assertEqual(self.go("for(;;)std::cout<<\"0123456789012345678901234567890123456789\";", seconds=20).status, "OLE")
-        r = self.go("std::vector<char*>v;for(;;){char*p=new char[1<<20];for(int i=0;i<1<<20;i+=4096)p[i]=1;v.push_back(p);}", mb=64, seconds=10)
-        self.assertIn(r.status, ("MLE", "RE"))
+        r = self.go("std::vector<char*>v;for(;;){char*p=new char[1<<20];for(int i=0;i<1<<20;i+=4096)p[i]=1;v.push_back(p);}", mb=256, seconds=10)
+        self.assertEqual(r.status, "MLE")
+        # 占用很多内存后自行返回非零，不是内存不足
+        r = self.go("static char a[245<<20];for(int i=0;i<245<<20;i+=4096)((volatile char*)a)[i]=1;return 1;", mb=256, seconds=10)
+        self.assertEqual(r.status, "RE")
 
     def test_no_secrets_in_environment(self):
         with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k"}):

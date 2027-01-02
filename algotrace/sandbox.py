@@ -14,7 +14,10 @@ import time
 from collections import namedtuple
 
 WINDOWS = sys.platform == "win32"
-Result = namedtuple("Result", "status out ms")      # status: OK TLE MLE RE OLE
+Result = namedtuple("Result", "status out ms")      # status: OK TLE MLE RE OLE SE
+NEAR = 0.9                                          # 崩溃时内存峰值达到限制的这一比例，视为内存不足
+NO_MEMORY = {0xC0000017, 0xC000012D}                # Windows：内存不足、提交内存超过上限
+NOT_STARTED = {0xC0000135, 0xC0000142}              # Windows：找不到 DLL、DLL 初始化失败
 OUTPUT = 16 << 20
 
 RISKY = [
@@ -96,9 +99,22 @@ if WINDOWS:
         info = _Extended()
         _k.QueryInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info), None)
         _k.CloseHandle(job)
-        return info.PeakProcessMemoryUsed > (mb << 20) * 0.9
+        return info.PeakProcessMemoryUsed >= (mb << 20) * NEAR
 else:
     import resource
+
+    class _Process(subprocess.Popen):
+        """结束时记下内存峰值。"""
+        peak = 0
+
+        def _try_wait(self, flags):
+            try:
+                pid, status, usage = os.wait4(self.pid, flags)
+            except ChildProcessError:
+                return self.pid, 0
+            if pid == self.pid:
+                self.peak = usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+            return pid, status
 
     def _start(argv, stdin, cwd, mb, seconds):
         def limit():
@@ -107,11 +123,28 @@ else:
             resource.setrlimit(resource.RLIMIT_CPU, (int(seconds) + 2,) * 2)
             resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
             resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        return subprocess.Popen(argv, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=cwd,
-                                env=_environment(), preexec_fn=limit), None
+        p = _Process(argv, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=cwd,
+                     env=_environment(), preexec_fn=limit)
+        return p, p
 
     def _finish(job, mb):
-        return False
+        # 系统给出的峰值包含启动前从算迹复制的部分，不高于算迹自身的峰值时无法区分，不作为依据
+        own = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+        return job.peak > own and job.peak >= (mb << 20) * NEAR
+
+
+def _verdict(code, near):
+    """按退出码判定。near：内存峰值是否接近限制。程序自行返回非零时不算内存不足。"""
+    if code == 0:
+        return "OK"
+    if WINDOWS:
+        code &= 0xFFFFFFFF
+        if code in NOT_STARTED:
+            return "SE"
+        crashed = code >= 0x80000000 or code == 3       # 3 是 abort
+    else:
+        crashed = code < 0
+    return "MLE" if WINDOWS and code in NO_MEMORY or crashed and near else "RE"
 
 
 def run(argv, text="", seconds=2.0, mb=256, cwd=None):
@@ -146,6 +179,6 @@ def run(argv, text="", seconds=2.0, mb=256, cwd=None):
         ms = round((time.perf_counter() - begin) * 1000)
         t.join(5)
         p.stdout.close()
-        full = _finish(job, mb)
-    status = "OLE" if over else "TLE" if late else "OK" if p.returncode == 0 else "MLE" if full else "RE"
+        near = _finish(job, mb)
+    status = "OLE" if over else "TLE" if late else _verdict(p.returncode, near)
     return Result(status, out.decode("utf-8", "replace"), ms)

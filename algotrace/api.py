@@ -1,7 +1,7 @@
 """python -m algotrace api <名称> [--root data]：供其他程序调用，用法见 docs/api.md。
 
 标准输入是一个 JSON 对象，标准输出是一行 JSON，格式与 algohone api 相同。
-环境变量 ALGOTRACE_API_TOKEN 是令牌，设置后只能做它允许的事；没有设置时不限制，和教师自己运行命令一样。
+环境变量 ALGOTRACE_API_TOKEN 是令牌，设置后只能做它允许的事；设为空值时拒绝执行；没有设置时不限制，和教师自己运行命令一样。
 """
 import argparse
 import contextlib
@@ -418,7 +418,8 @@ def record(root, entry, name, q, result):
 def about(root, entry):
     allowed = [n for n, o in OPERATIONS.items() if not entry or o["permission"] in entry["permissions"]]
     return {"program": "algotrace", "root": str(root.resolve()), "operations": ["info", *allowed],
-            "token": entry and {"name": entry["name"], "permissions": entry["permissions"], "expires": entry["expires"]}}
+            "token": entry and {"name": entry["name"], "permissions": entry["permissions"], "expires": entry["expires"],
+                                "expires_at": entry["expires"] and time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(entry["expires"]))}}
 
 
 def perform(root, name, text, entry, page, seen):
@@ -451,13 +452,13 @@ class Changed(Refused):
         self.shown = shown
 
 
-def call(root, name, text, token="", page=lambda trace: ""):
+def call(root, name, text, token=None, page=lambda trace: ""):
     """-> (回答, 退出码)"""
     root, entry, seen = Path(root), None, {}
     try:
         if not root.is_dir():
             raise usage(f"未找到文件夹 {root}")
-        if token:
+        if token is not None:
             entry = Tokens(root).check(token)
         answer = {"api": VERSION, "ok": True, "message": "", **perform(root, name, text, entry, page, seen)}
     except Refused as e:
@@ -485,7 +486,7 @@ def main(argv, page):
     except UnicodeDecodeError:
         text = "编码不正确"
     with contextlib.redirect_stdout(sys.stderr):        # 进度写到标准错误
-        answer, code = call(args.root, args.name, text, os.environ.get(VARIABLE, ""), page)
+        answer, code = call(args.root, args.name, text, os.environ.get(VARIABLE), page)
     print(json.dumps(answer, ensure_ascii=False))
     sys.exit(code)
 

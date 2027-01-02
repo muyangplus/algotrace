@@ -17,13 +17,22 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .claude_cli import ModelError, ask
-from .sandbox import risky, run
+from . import sandbox
+from .sandbox import risky
 
 THREADS = max(2, min(8, (os.cpu_count() or 4) - 2))
 
 
 class ReviewError(Exception):
     pass
+
+
+def run(*args, **options):
+    """运行程序。系统未能启动程序时没有结果可供判断，不计为代码的错误。"""
+    r = sandbox.run(*args, **options)
+    if r.status == "SE":
+        raise ReviewError("系统未能启动程序，无法判断代码是否正确。请检查 g++ 的安装是否完整，以及安全软件是否拦截。")
+    return r
 
 
 def compile_cpp(code, folder):

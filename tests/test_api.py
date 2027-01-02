@@ -25,15 +25,15 @@ class Api(Base):
         (self.folder / "code").mkdir()
         (self.folder / "code" / "S1-A-1.cpp").write_text("int main(){}", "utf-8")
 
-    def call(self, name, q=None, token=""):
+    def call(self, name, q=None, token=None):
         return api.call(self.root, name, json.dumps(q or {}), token)
 
-    def ok(self, name, q=None, token=""):
+    def ok(self, name, q=None, token=None):
         answer, code = self.call(name, q, token)
         self.assertEqual((code, answer["ok"], answer["api"]), (0, True, 1), answer)
         return answer
 
-    def bad(self, error, name, q=None, token=""):
+    def bad(self, error, name, q=None, token=None):
         answer, code = self.call(name, q, token)
         self.assertEqual((answer["ok"], answer["error"], code), (False, error, 2 if error == "usage" else 1), answer)
         return answer

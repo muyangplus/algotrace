@@ -35,7 +35,7 @@ echo '{"contest": "oj.example.com-1001"}' | python -m algotrace api results --ro
 ```
 
 - 在 Windows PowerShell 5.1 中，请先运行 `$OutputEncoding = New-Object System.Text.UTF8Encoding $false`，否则传入的中文会变为问号，且算迹无法检测。
-- 令牌存放在环境变量 `ALGOTRACE_API_TOKEN` 中。设置后，`api` 和 [`mcp`](agents.md) 仅能执行令牌允许的操作，其他命令不可用。未设置时不作限制。
+- 令牌存放在环境变量 `ALGOTRACE_API_TOKEN` 中。设置后，`api` 和 [`mcp`](agents.md) 仅能执行令牌允许的操作，其他命令不可用。未设置时不作限制；已设置但内容为空时，视为无效令牌，拒绝执行。不需要令牌时，请删除该环境变量。
 - 请求为一个 JSON 对象，写入标准输入，编码为 UTF-8。无参数时可以留空。包含无法识别的字段时不执行。
 - 响应为标准输出中的一行 JSON，均包含 `api`、`ok` 和 `message`，失败时还包含 `error`。进度写入标准错误。
 - 后续版本仅增加接口和字段，不改名、不删除。必须作不兼容改动时，`api` 加 1，当前为 `1`。`message`、`lines` 和 `verdict` 供人阅读，请勿用程序解析。
@@ -52,7 +52,7 @@ echo '{"contest": "oj.example.com-1001"}' | python -m algotrace api results --ro
 
 ## 接口
 
-`info` 不需要权限，返回可用的接口 `operations`，以及令牌的名称、权限和到期时间。标有 * 的字段为必填项。
+`info` 不需要权限，返回可用的接口 `operations`，以及令牌的名称 `name`、权限 `permissions` 和到期时间 `expires_at`。`expires_at` 为 UTC 时间，如 `2027-01-31T08:00:00Z`，不过期时为 `null`；`expires` 为同一时间的 Unix 秒数，为兼容而保留。未使用令牌时，`token` 为 `null`。标有 * 的字段为必填项。
 
 | 接口 | 权限 | 字段 | 作用 |
 |---|---|---|---|
