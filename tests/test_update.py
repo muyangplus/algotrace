@@ -220,6 +220,15 @@ class Zip(Base):
         self.net.down.add("gh-mirror")
         self.fails("签名不正确", self.u.check)
 
+    def test_built_in_keys(self):
+        """内置的公钥完整，是曲线上的点。"""
+        keys = json.loads(subprocess.run([sys.executable, "-c", "import json; from algotrace.signature import KEYS; print(json.dumps(KEYS))"], cwd=REPO, check=True, capture_output=True).stdout)
+        self.assertTrue(keys)
+        for key in keys:
+            raw = base64.b64decode(key, validate=True)
+            x, y = int.from_bytes(raw[-64:-32], "big"), int.from_bytes(raw[-32:], "big")
+            self.assertEqual((len(raw), (y * y - x ** 3 + 3 * x) % signature.P), (104, 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b))
+
     def test_signature(self):
         i = self.release() and self.net.info["integrity"]
         good = self.net.info["signature"]

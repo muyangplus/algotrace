@@ -8,7 +8,7 @@ import hashlib
 import re
 
 # 公钥，即 ssh-keygen 生成的 .pub 文件中间的一段。更换密钥时先加入新公钥并发版，再停用旧密钥
-KEYS = []
+KEYS = ["AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBGCXNqVbRWcOODEE031PEPOgcFGF2P9nXt4hlDqSsP99cBxmkmyG3xtNfyZrTLjcNegCv4eAQ3c/pU7biqOFKjc="]
 P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
 N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
 G = (0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296, 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5)
