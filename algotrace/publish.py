@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib import parse
 
 from . import algogauge, algohone_service
+from .busy import using
 from .algohone_service import CHANGE, NEEDS, Answer, spot
 from .classroom import ClassroomError
 
@@ -49,7 +50,8 @@ class Works:
 
         def run():
             try:
-                job["result"] = work(lambda text: job["lines"].append(str(text).strip()))
+                with using("works"):
+                    job["result"] = work(lambda text: job["lines"].append(str(text).strip()))
             except ClassroomError as e:
                 job["error"] = str(e)
             except (KeyError, TypeError) as e:

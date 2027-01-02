@@ -30,6 +30,8 @@ export const s = {
   off: new Set<string>(),
   names: false,
   notice: '', failed: '',
+  /** 最近一次读到的更新情况，和更新窗口是否打开。 */
+  update: null as Data, updating: false,
   pick: { students: new Set<string>(), leave: null as string | null, to: '', day: '', keep: false },
   find: { text: '', category: '', archived: false },
   view: null as ReactNode, desk: null as Desk | null,

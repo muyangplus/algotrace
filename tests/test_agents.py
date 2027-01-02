@@ -311,7 +311,7 @@ class Mcp(Temp):
                  {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "algotrace_contests"}}]
         command = install.launch(self.dir)
         with tempfile.TemporaryDirectory() as other:
-            r = subprocess.run(command, input="".join(json.dumps(x) + "\n" for x in lines).encode(), capture_output=True, cwd=other, timeout=60)
+            r = subprocess.run(command, input="".join(json.dumps(x) + "\n" for x in lines).encode(), capture_output=True, cwd=other, timeout=60, env={**os.environ, "ALGOTRACE_NO_UPDATE": "1"})
         out = [json.loads(x) for x in r.stdout.decode("utf-8").splitlines()]
         self.assertEqual([x["id"] for x in out], [1, 2], r.stderr)
         self.assertIn("周赛", out[1]["result"]["content"][0]["text"])

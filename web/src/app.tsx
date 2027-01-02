@@ -13,6 +13,7 @@ import * as setup from './setup.tsx'
 import * as students from './students.tsx'
 import { at, begun, type Data, draw, go, group, KIND, link, move, nm, paint, s, self } from './state.ts'
 import { css } from './style.ts'
+import { Updates } from './update.tsx'
 
 s.pages = {
   home, lesson: lessons.lesson, 'lesson-new': lessons.lessonNew, contests: contests.contests, contest: contests.contest, problems: setup.problems, students: students.students, student: students.student,
@@ -35,7 +36,7 @@ function Nav({ wide }: { wide: boolean }) {
   useEffect(() => { box.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [on])
   const fold = wide ? '收起导航栏' : '展开导航栏', menu = MENU.filter(([p]) => mine ? !['lesson', 'problems', 'class'].includes(p) : p !== 'lesson' || g?.kind === 'teach')
   return <nav className={'nav' + (wide ? '' : ' slim')} ref={box} aria-label="主菜单"><div className="top"><b>算迹 AlgoTrace</b><button type="button" className="fold" title={fold} aria-label={fold} aria-expanded={wide} onClick={() => { s.wide[s.desk ? 'desk' : 'page'] = !wide; paint() }}><Icon n="bar" /></button></div>{mine ? <p className="who0">{s.R.me.accounts.find((a: Data) => a.username)?.username || '个人使用'}</p> : <Groups />}
-    {menu.map(([p, i, t]) => { const name = p === 'contests' && g?.kind === 'prep' ? '训练轮次' : t; return <A key={p} className="item" to={link(p)} title={name} aria-current={p === on ? 'page' : undefined}><Icon n={i} /><span>{name}</span></A> })}
+    {menu.map(([p, i, t]) => { const name = p === 'contests' && g?.kind === 'prep' ? '训练轮次' : t; return <A key={p} className="item" to={link(p)} title={name} aria-current={p === on ? 'page' : undefined}><Icon n={i} /><span>{name}</span>{p === 'setup' && (s.update?.available || s.update?.restart) && <small className="new">新</small>}</A> })}
     <div className="gap" />{!mine && s.R.named && <label className="item" title="显示姓名"><input type="checkbox" checked={s.names} onChange={e => { s.names = e.target.checked; paint(); void draw(true) }} /><span>显示姓名</span></label>}</nav>
 }
 /** 选择班级或分组。 */
@@ -67,5 +68,5 @@ export function App({ onMove }: { onMove?: (link: string, title: string) => void
   useEffect(() => { const stay = (e: BeforeUnloadEvent) => { if (writing()) e.preventDefault() }; addEventListener('beforeunload', stay); return () => removeEventListener('beforeunload', stay) }, [])
   const first = route.page === 'start'
   return <div ref={shell} className={'shell' + (first ? ' first' : '')}>{s.R && !s.bare && !first && <Nav wide={open(width)} />}{s.R && !s.desk && <List />}
-    {!s.desk && <main className="out" ref={main} tabIndex={-1}>{!s.R && !s.failed && <p className="hint">正在读取</p>}{s.notice && <p className="warnb" role="status">{s.notice}</p>}{s.failed && (s.view ? <p className="warnb" role="alert">{s.failed}</p> : <Card><h3 role="alert">{s.failed}</h3><div className="acts"><Btn on={() => draw()}>重试</Btn><Btn on={() => go('home')}>返回首页</Btn></div></Card>)}<div key={s.opened} className="body">{s.view}</div></main>}<setup.DeskFrame /></div>
+    {!s.desk && <main className="out" ref={main} tabIndex={-1}>{!s.R && !s.failed && <p className="hint">正在读取</p>}{s.notice && <p className="warnb" role="status">{s.notice}</p>}{s.failed && (s.view ? <p className="warnb" role="alert">{s.failed}</p> : <Card><h3 role="alert">{s.failed}</h3><div className="acts"><Btn on={() => draw()}>重试</Btn><Btn on={() => go('home')}>返回首页</Btn></div></Card>)}<div key={s.opened} className="body">{s.view}</div></main>}<setup.DeskFrame /><Updates /></div>
 }

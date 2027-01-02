@@ -10,3 +10,7 @@ trace*.html
 /data/
 /mock/
 node_modules/
+
+# 更新时下载的文件、上一版本的程序文件和更新设置
+/.update/
+/dist/

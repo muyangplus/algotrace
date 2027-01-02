@@ -1,0 +1,49 @@
+{
+ "schema": 1,
+ "version": 2,
+ "updated": "2026-12-25T17:30:00Z",
+ "sources": [
+  {
+   "id": "github",
+   "name": "GitHub",
+   "bases": {
+    "release": "https://github.com/",
+    "raw": "https://raw.githubusercontent.com/"
+   },
+   "mirrors": [
+    {
+     "id": "ghproxy.net",
+     "name": "ghproxy.net",
+     "urls": {
+      "release": "https://ghproxy.net/{url}",
+      "raw": "https://ghproxy.net/{url}"
+     }
+    },
+    {
+     "id": "gh-proxy.com",
+     "name": "gh-proxy.com",
+     "urls": {
+      "release": "https://gh-proxy.com/{url}",
+      "raw": "https://gh-proxy.com/{url}"
+     }
+    },
+    {
+     "id": "ghfast.top",
+     "name": "ghfast.top",
+     "urls": {
+      "release": "https://ghfast.top/{url}",
+      "raw": "https://ghfast.top/{url}"
+     }
+    }
+   ]
+  }
+ ],
+ "probe": {
+  "bytes": 262144,
+  "timeout_ms": 5000,
+  "ttl_hours": 24,
+  "min_bytes_per_second": 20480,
+  "slow_seconds": 15,
+  "rest_minutes": 60
+ }
+}

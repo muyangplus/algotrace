@@ -13,6 +13,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .busy import using
 from .claude_cli import ModelError
 from .engines import EFFORTS, ENGINES, Way
 from .local import LocalHandler
@@ -124,7 +125,8 @@ class ReviewHandler(LocalHandler):
 
             print(f"讲评 {name}", flush=True)
             try:
-                r = review(studio.folder, name, on, studio.way.model, studio.way.effort, studio.way.ask(), studio.way.label())
+                with using("review"):
+                    r = review(studio.folder, name, on, studio.way.model, studio.way.effort, studio.way.ask(), studio.way.label())
                 print("  " + "，".join(f"{k} {v} 秒" for k, v in r["seconds"].items()), flush=True)
             except (ReviewError, ModelError, OSError) as e:
                 print(f"  [错误] {e}", flush=True)

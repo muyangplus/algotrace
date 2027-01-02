@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import classroom, connect, stats
+from .busy import using
 from .classroom import ClassroomError, read
 from .events import Events, training, weakness
 from .hoj_client import HojClient, HojError, parse_site, parse_url
@@ -176,6 +177,10 @@ class Fetch:
         threading.Thread(target=self.run, args=(client, ids, self.job), daemon=True).start()
 
     def run(self, client, ids, job):
+        with using("connect"):
+            self.fetch(client, ids, job)
+
+    def fetch(self, client, ids, job):
         from .__main__ import html
         root = self.web.root
         try:

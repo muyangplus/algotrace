@@ -4,6 +4,7 @@ import { run } from './kits.ts'
 import { A, Acts, Btn, Card, Copy, Form, Head, Hint, Lk, Out, Top, useShared } from './parts.tsx'
 import { Whose } from './me.tsx'
 import { Remember, Secrets } from './vault.tsx'
+import { Version } from './update.tsx'
 import { act, api, begun, type Data, Desk, draw, go, group, link, note, pc, paint, query, s, say } from './state.ts'
 
 // ── 题目 ──
@@ -54,8 +55,8 @@ export function DeskFrame() {
 
 // ── 设置 ──
 export async function setup() {
-  const [{ makeup: m }, W, V] = await Promise.all([api('/api/settings'), api('/api/works'), api('/api/vault')])
-  return <><Head t="设置" /><Whose /><Programs W={W} V={V} /><Card><h3>补课规则</h3><Hint>默认关闭。启用后，学生加入授课班级时，列出加入前已讲授且该学生未达标的课程。</Hint><Form on={async v => { await api('/api/settings', { on: !!v.on, line: v.line, other: !!v.other }); await say('已保存') }}><div className="set mt"><label><input type="checkbox" name="on" defaultChecked={m.on} />启用补课规则</label><label>得分率低于 <input type="number" name="line" min="1" max="100" defaultValue={m.line} className="w5" /> % 时需要补课</label><label><input type="checkbox" name="other" defaultChecked={m.other} />计入上课前的比赛成绩</label></div><Hint>无成绩的课程同样列为待补课。</Hint><Acts><button className="btn go">保存</button></Acts></Form></Card><Secrets V={V} /></>
+  const [{ makeup: m }, W, V, U] = await Promise.all([api('/api/settings'), api('/api/works'), api('/api/vault'), api('/api/update')])
+  return <><Head t="设置" /><Whose /><Programs W={W} V={V} /><Card><h3>补课规则</h3><Hint>默认关闭。启用后，学生加入授课班级时，列出加入前已讲授且该学生未达标的课程。</Hint><Form on={async v => { await api('/api/settings', { on: !!v.on, line: v.line, other: !!v.other }); await say('已保存') }}><div className="set mt"><label><input type="checkbox" name="on" defaultChecked={m.on} />启用补课规则</label><label>得分率低于 <input type="number" name="line" min="1" max="100" defaultValue={m.line} className="w5" /> % 时需要补课</label><label><input type="checkbox" name="other" defaultChecked={m.other} />计入上课前的比赛成绩</label></div><Hint>无成绩的课程同样列为待补课。</Hint><Acts><button className="btn go">保存</button></Acts></Form></Card><Secrets V={V} /><Version U={U} /></>
 }
 /** 算衡的场次。换页再回来还在。 */
 const exams = { list: null as Data[] | null, busy: false, error: '', fetching: '' }

@@ -5,6 +5,7 @@ import { GoalCard } from './events.tsx'
 import { A, Acts, Btn, Card, Cell, type Five, Form, Head, Hero, Hint, Icon, Lk, Nothing, Picker, Tabs, type Task, Todo, Top, Trend, useWidth, Waiting } from './parts.tsx'
 import { Review } from './review.tsx'
 import { Again } from './setup.tsx'
+import { Version } from './update.tsx'
 import { Remember, Secrets } from './vault.tsx'
 import { change4, Track } from './students.tsx'
 import { api, at, begun, change, clock, type Data, days, draw, go, level, link, md, move, pc, query, s, scoped, two } from './state.ts'
@@ -123,9 +124,9 @@ export async function weak(name = '') {
   return <><Head t="弱点分析" n={`${W.length ? `${W.length} 个弱点` : '无弱点'}。弱点指得分率低于 40% 且至少考查 2 道题的知识点`}><Picker /></Head><Waiting list={D.pending} />{D.topics.length ? <><Card><h3>各知识点的得分率</h3><div className="scroll"><table className="list"><thead><tr><th className="l">知识点</th><th>我</th><th>全体</th><th>考查题数</th></tr></thead><tbody>{D.topics.map((t: Data) => <tr key={t.topic}><th><A to={link('weak', t.topic)}>{t.topic}</A>{t.weak && <> <span className="tag w">弱点</span></>}</th><Cell r={t.rate} /><td>{pc(t.everyone)}</td><td>{t.count} 道</td></tr>)}</tbody></table></div></Card>{W.slice(0, 2).map(lost)}</> : <Nothing t="暂无已填写知识点的题目" p="填写知识点后可分析弱点。" />}</>
 }
 const again = (base: string) => { me = { ...blank(), keyword: me.keyword, urls: me.urls, base, other: !base }; go(base ? 'pick' : 'login') }
-export const setup = async () => { const { me: { accounts }, contests } = s.R, V = await api('/api/vault'); return <><Head t="设置" /><Card><h3>使用方式</h3><Hint>当前为个人使用。{contests.length > 0 && '教学使用时，请指定另一个文件夹：python -m algotrace web <文件夹>'}</Hint>{!contests.length && <Acts><Btn on={() => setMode('teacher')}>改为教学使用</Btn></Acts>}</Card>
+export const setup = async () => { const { me: { accounts }, contests } = s.R, [V, U] = await Promise.all([api('/api/vault'), api('/api/update')]); return <><Head t="设置" /><Card><h3>使用方式</h3><Hint>当前为个人使用。{contests.length > 0 && '教学使用时，请指定另一个文件夹：python -m algotrace web <文件夹>'}</Hint>{!contests.length && <Acts><Btn on={() => setMode('teacher')}>改为教学使用</Btn></Acts>}</Card>
   <Card><h3>OJ 账号</h3>{accounts.length > 0 && <ul className="rows">{accounts.map((a: Data) => <li key={a.base}><b>{a.site}</b><span className="hint">{a.username || ''}{a.last && `，最近取得：${md(a.last)}`}</span><Btn className="x" on={() => again(a.base)}>取得比赛</Btn></li>)}</ul>}<Acts><Btn go={!accounts.length} on={() => again('')}>{accounts.length ? '连接另一个站点' : '连接账号'}</Btn></Acts></Card>
-  <Card><h3>代码讲评</h3><Hint>代码讲评需要使用本人的 Agent 平台账号或 API 密钥，并符合服务商的年龄要求，例如 Claude 账号持有人须年满 18 岁。不使用代码讲评时，其他页面不受影响，可以将题目标为已看懂。</Hint></Card><Secrets V={V} /><Clear /></> }
+  <Card><h3>代码讲评</h3><Hint>代码讲评需要使用本人的 Agent 平台账号或 API 密钥，并符合服务商的年龄要求，例如 Claude 账号持有人须年满 18 岁。不使用代码讲评时，其他页面不受影响，可以将题目标为已看懂。</Hint></Card><Secrets V={V} /><Version U={U} /><Clear /></> }
 function Clear() {
   const [sure, ask] = useState(false)
   return <Card><h3>我的数据</h3><Hint>数据仅保存在本机，不会上传给教师或算迹的作者。讲评时，仅向所选的模型服务发送题面和去除身份信息后的代码。</Hint><Acts>{sure ? <><span>将删除比赛、代码、讲评、目标赛事，以及已保存的密码和密钥，删除后不可恢复。</span><Btn on={async () => { await api('/api/me/clear', { sure: true }); me = blank(); move(at('', 'start')) }}>确认删除</Btn><Btn on={() => ask(false)}>取消</Btn></> : <Btn on={() => ask(true)}>删除全部数据</Btn>}</Acts></Card>

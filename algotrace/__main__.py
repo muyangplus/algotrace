@@ -12,6 +12,7 @@
    python -m algotrace token new|list|revoke
    python -m algotrace install|uninstall|agents   在 Claude Code、Codex 等 Agent 平台中安装算迹
    python -m algotrace mcp                 MCP 服务，由 Agent 平台启动
+   python -m algotrace update [--check]    检查并安装算迹的新版本
    python -m algotrace --version
 """
 import argparse
@@ -20,7 +21,8 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, algogauge, algohone, api, connect, hoj, install, mcp, plugins, roster, studio, track, web
+from . import __version__, algogauge, algohone, api, connect, hoj, install, mcp, plugins, roster, studio, track, update, web
+from .busy import using
 from .hydro_export import ExportError, read_export
 from .local import PAGES
 from .timeline import build
@@ -43,7 +45,8 @@ def main():
     if sys.argv[1:] == ["--version"]:
         return print("算迹 " + __version__)
     if sys.argv[1:2] == ["api"]:
-        return api.main(sys.argv[2:], html)
+        with using("call"):
+            return api.main(sys.argv[2:], html)
     if sys.argv[1:2] == ["mcp"]:
         return mcp.main(sys.argv[2:])
     if api.VARIABLE in os.environ:
@@ -53,19 +56,25 @@ def main():
     if sys.argv[1:2] == ["token"]:
         return api.token_main(sys.argv[2:])
     if sys.argv[1:2] == ["connect"]:
-        return connect.main(sys.argv[2:], html)
+        with using("connect"):
+            return connect.main(sys.argv[2:], html)
     if sys.argv[1:2] == ["review"]:
-        return studio.main(sys.argv[2:])
+        with using("prepare" if "--prepare" in sys.argv else "review"):
+            return studio.main(sys.argv[2:])
     if sys.argv[1:2] == ["track"]:
         return track.main(sys.argv[2:])
     if sys.argv[1:2] == ["algohone"]:
-        return algohone.main(sys.argv[2:])
+        with using("works"):
+            return algohone.main(sys.argv[2:])
     if sys.argv[1:2] == ["group"]:
         return roster.main(sys.argv[2:])
     if sys.argv[1:2] == ["algogauge"]:
-        return algogauge.main(sys.argv[2:], html)
+        with using("gauge"):
+            return algogauge.main(sys.argv[2:], html)
     if sys.argv[1:2] == ["web"]:
         return web.main(sys.argv[2:])
+    if sys.argv[1:2] == ["update"]:
+        return update.main(sys.argv[2:])
     if sys.argv[1:2] == ["plugins"]:
         return plugins.main(sys.argv[2:])
     ap = argparse.ArgumentParser(prog="algotrace", description="还原 Hydro 或 HOJ 比赛每题得分随时间的变化")
