@@ -34,7 +34,7 @@
 4. 界面有变化时，用模拟数据重新截取 `docs/images/` 中的图片。图片不得包含真实的学生、比赛和站点。
 5. 提交 PR：删除两处版本号中的 `.dev0` 和 `-dev.0`，将更新日志的“未发布”改为 `## <版本号>（<日期>）`，连同第 2 至 4 步的改动一起提交。
 6. 合并后，在 GitHub 的 Actions → release → Run workflow 中选择 `main` 运行。流程依次运行测试、打包、签名、核对签名、创建标签 `v<版本号>` 和 GitHub Release，并上传更新包 `algotrace-<版本号>.tgz` 和版本信息 `algotrace-update.json`。**缺少这两个文件时，无法通过 GitHub 和加速源更新**，上传后不得替换。签名使用的私钥须事先存入仓库，见[签名密钥](#签名密钥)。
-7. 将更新包放到官网的 `https://www.muyangplus.top/dl/algotrace/release/`，文件名和内容不变，再更新该目录的 `version.json`：其中的 `version`、`integrity` 和 `signature` 须位于最外层，且与 `algotrace-update.json` 相同，可以另有其他字段。未放置时，官网线路自动跳过或仍为旧版本，不影响其他线路。
+7. 确认官网已更新。release 流程在发布后自动将更新包推送到 `https://www.muyangplus.top/dl/algotrace/release/`，见[推送到官网](#推送到官网)。未成功时不影响已发布的版本，可以运行 Actions → push-site 补推。
 8. 核对发布结果：在上一版本中运行 `python -m algotrace update`，确认可以更新到新版本，并使用 `--mirror` 分别检查官网和一个加速源；打开网页；确认首页的徽标和图片正常显示。
 9. 核对 GitHub 仓库主页的简介、网址和主题标签。定位、支持的 OJ 或主要功能有变化时，同时更新。
 10. 提交另一个 PR：将版本号改为下一个版本并添加 `.dev0`，在更新日志中添加新的“未发布”。
@@ -42,6 +42,26 @@
 已发布的版本存在问题时，不改动已有标签，修复后发布新的修订版本。
 
 更新窗口显示更新包中 `CHANGELOG.md` 的对应章节，其中的标题、列表、加粗和代码保留格式，链接仅显示文字。
+
+## 推送到官网
+
+官网的文件由网站的软件下载功能管理。推送流程从 GitHub Release 下载更新包并核对签名，生成 `version.json`，再使用与更新包相同的私钥签名后上传。未设置凭据时跳过，使用者仍可以通过 GitHub 和加速源更新。
+
+首次使用前，由仓库所有者设置：
+
+1. 在网站后台的软件下载中添加软件 `algotrace` 和渠道 `release`，公钥填写：
+
+   ```text
+   -----BEGIN PUBLIC KEY-----
+   MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYJc2pVtFZw44MQTTfU8Q86BwUYXY
+   /2de3iGUOpKw/31wHGaSbIbfG01/JmtMuNw16AK/h4BDdz+lTtuKo4UqNw==
+   -----END PUBLIC KEY-----
+   ```
+
+2. 在后台为该软件创建推送凭据。
+3. 在仓库的环境 `release` 中添加两个 secret：`DOWNLOADS_URL` 为后台接口的网址，`DOWNLOADS_TOKEN` 为推送凭据。两者均不得写入代码、Issue 和 PR。
+
+`tools/site_push.py` 来自官网的软件下载插件，须在该插件中修改后再同步。更换签名密钥时，后台的公钥须同时更换。
 
 ## 签名密钥
 

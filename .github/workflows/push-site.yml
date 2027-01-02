@@ -1,0 +1,48 @@
+# 将已发布的版本从 GitHub Release 推送到官网。release 流程在发布后自动运行它；未成功时，可以在 Actions 中手动补推。
+# 官网只接受更新的版本。未设置 DOWNLOADS_URL 和 DOWNLOADS_TOKEN 时跳过。
+name: push-site
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: push-site
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check settings
+        id: ready
+        env:
+          DOWNLOADS_URL: ${{ secrets.DOWNLOADS_URL }}
+          DOWNLOADS_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+        run: |
+          if [ -n "$DOWNLOADS_URL" ] && [ -n "$DOWNLOADS_TOKEN" ]; then
+            echo "yes=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::未设置官网的推送地址和凭据，跳过"
+          fi
+      - name: Download and sign
+        if: steps.ready.outputs.yes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          # 不指定版本时取最新的正式版
+          gh release download --dir site --pattern 'algotrace-*.tgz' --pattern algotrace-update.json
+          python3 tools/site_sign.py site
+      - name: Push
+        if: steps.ready.outputs.yes
+        env:
+          DOWNLOADS_URL: ${{ secrets.DOWNLOADS_URL }}
+          DOWNLOADS_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+        run: python3 tools/site_push.py --to "$DOWNLOADS_URL" --channel release site
